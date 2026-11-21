@@ -1,8 +1,10 @@
 # BCX 规则失效调查报告（BC R133 / BCX 1.1.22）
 
-调查时间：2026-10-18  
-环境：BC R133 + BCX 1.1.22-32487e62  
+调查时间：2026-10-18，复核 2026-11-21  
+环境：BC R133 + BCX 1.1.22-32487e62；复核环境 BC R134 + BCX v1.1.25  
 数据来源：BC 官方仓库（gitgud.io/BondageProjects/Bondage-College）CHANGELOG 与源码、BCX master 源码、GitHub issue 检索
+
+> **R134 / BCX 1.1.25 复核结论**：本报告列出的三条规则（`alt_hide_friends`、`speech_partial_hearing`、`alt_hearing_whitelist`）在 R134 + BCX 1.1.25 上**依旧失效**——BCX 源码没动这两处 hook（`button.fl-online-friends-content`、`SpeechGarble` 都还没改）。唯一变化是 `alt_room_admin_limit`：BCX 1.1.23 起把 hook 从画布时代的 `ChatAdminRun` 改成 `ChatAdminLoad`，已能在 R134 的 DOM 管理界面上正常工作。
 
 ---
 
