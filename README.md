@@ -1,12 +1,13 @@
-# BCX 失效规则补充包（BC R133）
+# BCX 失效规则补充包（BC R133 / R134）
 
 [English](README.en.md) | **中文**
 
-BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 上已经没有被调用，勾选后完全没有效果。这个补充包用 `bcModSdk` 重新实现了这些规则的核心行为，**不改 BCX 本体**，可以随时单独关掉。另外还带一条 BCX 没有的自定义规则：**头部栏有物品时禁止发送表情消息**（聊天里以 `*` 开头的那条 Emote 消息，不是脸上的表情图标）。
+BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 上已经没有被调用，勾选后完全没有效果；截至 **BCX 1.1.25 + BC R134**，这几条（`alt_hide_friends`、`speech_partial_hearing`、`alt_hearing_whitelist`）**依然没修**。这个补充包用 `bcModSdk` 重新实现了这些规则的核心行为，**不改 BCX 本体**，可以随时单独关掉。另外还带一条 BCX 没有的自定义规则：**头部栏有物品时禁止发送表情消息**（聊天里以 `*` 开头的那条 Emote 消息，不是脸上的表情图标）。
 
 - 主文件：`bcx-supplement.user.js`
-- 适用：BC R128 及以上（好友列表改版之后），在 R133 上核对过全部 hook 目标
-- 当前版本：**v2.1.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
+- 适用：BC R128 及以上（好友列表改版之后）；**R133 与 R134 都逐个 hook 目标核对过**
+- 配套 BCX：1.1.22 ~ **1.1.25**
+- 当前版本：**v2.2.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
 - **v2.0 起自带设置面板**：每条规则一张卡片，可单独开关，带参数编辑与 hook 状态提示。入口在「偏好设置 → 扩展」、屏幕右侧悬浮按钮，或聊天框 `/bcxfix ui`
 - **v2.1 起界面中英双语**：面板默认英文，右上角 `🌐` 按钮一键切换中文/英文，选择会记住
 
@@ -39,7 +40,7 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 
 ## 一、覆盖的规则
 
-| BCX 规则 | 规则 ID | R133 上失效原因 | 本补充包的实现 |
+| BCX 规则 | 规则 ID | 失效原因（R133 / R134 相同） | 本补充包的实现 |
 |---|---|---|---|
 | Hide online friends if blind | `alt_hide_friends` | 依赖 `button.fl-online-friends-content`，R128 改成「•••」菜单后该按钮不存在 | hook `FriendListLoadFriendList` 直接改表格单元格；hook `FriendListGetAvailableActions` 过滤掉 `beep` 动作 |
 | Partial hearing | `speech_partial_hearing` | hook 的 `SpeechGarble` 已 0 调用点（改用 `SpeechTransformProcess`） | hook `SpeechTransformProcess`，按词重建模糊文本 |
@@ -51,6 +52,25 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 | Forbid club owner changes | `rc_club_owner` | `ChatRoomOwnershipOptionIs` 0 调用点（管理界面的 hook 仍有效） | hook `ServerSend`，拦 `Accept`（无主时）与离开主人的 `Break` |
 | Limit bound admin power | `alt_room_admin_limit` | `ChatRoomAdminAction` 0 调用点 | hook `ServerSend`，束缚时拦掉除 `Kick` / `Ban` 之外的 `ChatRoomAdmin` 动作 |
 | **头部有物品时禁止发送表情消息**（本包新增，BCX 没有这条） | `forbid_emote_in_mask` | — | hook `ChatRoomSendEmote`——`*文字`、`/me`、`/action`、`/attempt`、Mu 风格 `:文字` 全部收敛到这，拦下后向房间发一条公告；另有可选的 `ServerSend` 协议层兜底 |
+
+### R134 复核结果（2026-11-21）
+
+BC R134 做了几处**大改**，逐项确认过对本包的影响：
+
+| R134 改动 | 具体表现 | 对本包的影响 |
+|---|---|---|
+| 文件结构重排 | `ChatRoom.js` → `Screens/Online/ChatRoom/`，`FriendList.js` → `Screens/Character/FriendList/`，`Commands.js` 移出 `Scripts/` | 无。仍是普通 `<script>` 全局函数，`bcModSdk` 按函数名 hook，位置变了不影响 |
+| 聊天室管理界面整体 DOM 化 | 原 `ChatAdminRun`（画布绘制）没了，新文件 `Screens/Online/ChatAdmin/ChatAdmin.js`，BCX 也被迫把 hook 从 `ChatAdminRun` 改成 `ChatAdminLoad` | 无。本包本来就在 `ServerSend` 拦 `ChatRoomAdmin` 协议，不依赖界面函数 |
+| 好友列表行内部结构 | 名字/编号外面多套了一层 `span.friend-list-search-cell`，格内还有隐藏排序节点 | **已适配**：v2.2.0 只改这个 span，不再抹掉整格 `textContent`，R134 的排序与房间搜索不受影响 |
+| 关系 / 管理协议 | `AccountOwnership`、`AccountLovership` 的 `Propose/Accept/Release/Break`，`ChatRoomAdmin` 的 `Kick/Ban/Update` 全部原样 | 无 |
+| 语音处理 | `SpeechTransformProcess(C, text, effects, ignoreOOC)` 未变，接收方效果仍是 `["deafen"]`；R134 新增「失聪时耳语也模糊」走的还是这一支 | 无（部分听力/白名单对耳语同样生效） |
+| 表情消息 | `ChatRoomSendEmote(msg)` 仍是唯一收敛点（R134 `ChatRoom.js:3581`），开头多了 BC 自带的 `ChatRoomOwnerPresenceRule("BlockEmote")` | 无 |
+| 扩展设置接口 | `PreferenceRegisterExtensionSetting` 契约不变；`PreferenceSubscreenExtensionsExit` 变成 `async` 且会无条件调 `exit()` | 无（本包一直提供 `exit`/`unload`） |
+| 服务器发送 | `ServerSend` 改成限速队列 | 无（拦截发生在入队之前） |
+
+**实测**（无头 Chrome + CDP，直连真实 R134 页面，2026-11-21）：6/6 hook 挂载成功；表情拦截、好友遮罩/还原、蜂鸣过滤、`AccountLovership.Propose`/`AccountOwnership.Accept`/`Release` 拦截、`ChatRoomAdmin.Promote` 拦截而 `Kick` 放行、部分听力、听力白名单、`/bcxfix` 注册、偏好设置入口注册，全部通过。
+
+> 注：本包**不修改** BCX，BCX 自己那三条规则依旧是坏的（`alt_hide_friends` 还在找 `button.fl-online-friends-content`，`speech_partial_hearing` 还在 hook 已经不存在的 `SpeechGarble`）。所以两个一起装时，请把 BCX 那三条**关掉**、只开本包，避免互相打架。
 
 未包含：`block_entering_rooms` 的「房间已被屏蔽」提示。该规则的**拦截本身仍然有效**（走 `ChatSearchJoin`），失效的只是搜索结果里的那条 tooltip，属于纯装饰。
 
@@ -70,10 +90,10 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 [BCX-Supplement] ✓ hooked SpeechTransformProcess  (speech_partial_hearing + alt_hearing_whitelist)
 [BCX-Supplement] ✓ hooked ServerSend  (rc_* / alt_room_admin_limit)
 [BCX-Supplement] ✓ hooked ChatRoomSendEmote  (forbid_emote_in_mask（新增）)
-[BCX-Supplement] 已加载 v1.2.1：5/5 个 hook 生效
+[BCX-Supplement] 已加载 v2.2.0：6/6 个 hook 生效
 ```
 
-脚本头部已经写好 `@match`，覆盖 `www.bondageprojects.elementfx.com` / `bondageprojects.elementfx.com` / `bondage-club.com`。如果你用的是别的镜像，把域名加进 `@match` 即可。
+脚本头部已经写好 `@match`，覆盖官方入口页（<https://www.bondageprojects.com/club_game/>）会跳转的全部镜像：`bondageprojects.elementfx.com`、`bondageeurope.com`、`bondage-europe.com`、`bondage-asia.com`、`bondage-club.com`（含 `www.` 前缀）。**v2.2.0 才补全欧洲/亚洲镜像**——之前只写了 elementfx 和 bondage-club.com，用欧洲镜像进游戏时脚本根本不会加载。
 
 ### 方式 B：手动粘贴（只适合临时调试）
 
@@ -84,7 +104,7 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 FUSAM 支持用 URL 参数加载本地脚本（见官方文档「Developing an Addon for FUSAM」）：
 
 1. 在脚本所在目录起一个静态服务，例如 `python -m http.server 8000`。
-2. 打开 `https://www.bondageprojects.elementfx.com/R133/BondageClub/?fusam=http://localhost:8000/bcx-supplement.user.js&fusamType=eval`
+2. 打开 `https://www.bondageprojects.elementfx.com/R134/BondageClub/?fusam=http://localhost:8000/bcx-supplement.user.js&fusamType=eval`
 3. FUSAM 里会出现一条「Local Development」的 addon，开关它即可。
 
 ### 方式 D：临时试一下（刷新失效）
@@ -188,12 +208,12 @@ BCXSupplement.status();    // 看 hook 是否都挂上了
 
 ## 四、实现要点
 
-**Hook 目标全部是 R133 里仍被调用的函数**，不是「看起来还在」的废弃函数：
+**Hook 目标全部是 R133 / R134 里仍被调用的函数**，不是「看起来还在」的废弃函数：
 
-- `FriendListLoadFriendList`：R133 里同步构建好友列表 DOM，post-hook 能直接拿到 `.friend-list-row`。
-- `FriendListGetAvailableActions`：R133 的「•••」菜单数据源，动作 `id` 为 `delete / add / beep / reply / copy / react`，过滤 `beep` 等价于 BCX 当年的「禁用蜂鸣按钮」。
-- `SpeechTransformProcess`：R133 的语音处理入口，接收方效果固定为 `["deafen"]`，所以只在这一支上动手。
-- `ServerSend`：关系与房间管理最终都变成 `AccountOwnership` / `AccountLovership` / `ChatRoomAdmin` 消息，在这一层拦截比逐个菜单函数稳。
+- `FriendListLoadFriendList`：同步构建好友列表 DOM，post-hook 能直接拿到 `.friend-list-row`（R134 在 `Screens/Character/FriendList/FriendList.js`）。
+- `FriendListGetAvailableActions`： 「•••」菜单数据源（R134 返回 `FriendListActionDefinitions` 里的对象数组），动作 `id` 仍为 `delete / add / beep / reply / copy / react`，过滤 `beep` 等价于 BCX 当年的「禁用蜂鸣按钮」。
+- `SpeechTransformProcess`：语音处理入口，接收方效果固定为 `["deafen"]`，所以只在这一支上动手。
+- `ServerSend`：关系与房间管理最终都变成 `AccountOwnership` / `AccountLovership` / `ChatRoomAdmin` 消息，在这一层拦截比逐个菜单函数稳——R134 把管理界面改成 DOM 后，这一点更明显：界面函数换了一茬，协议名一个没变。
 
 **延迟挂钩**：BC 的脚本按顺序同步加载，`bcModSdk` 出现时 `Screens/*.js` 里的函数可能还没定义。脚本对每个 hook 做「函数出现后再挂」，每 500ms 重试、最多 60 秒，所以不会因为加载顺序漏挂。
 
@@ -230,7 +250,7 @@ PreferenceRegisterExtensionSetting({ Identifier, ButtonText, Image, load, run, c
 
 先说清楚拦的是哪一个：**表情消息**是聊天内容，接收端 `Type: "Emote"`，在房间里显示成斜体的一段话；**表情图标**是角色脸上的 facial expression（脸红、皱眉之类）。两者在 BC 里毫无关系，这条规则管的是前者。
 
-R133 里玩家主动发出的表情消息只有一条必经之路（`ChatRoom.js:3500`），所有写法都收敛到同一个函数：
+R133 / R134 里玩家主动发出的表情消息只有一条必经之路（R134：`Screens/Online/ChatRoom/ChatRoom.js:3581`），所有写法都收敛到同一个函数：
 
 ```
 *文字                       聊天框输入，ChatRoom.js:3352 判断前缀
@@ -254,7 +274,7 @@ ServerSend("ChatRoomChat", { Type: "Emote", ... })
 - **判定条件**是 `InventoryGet(Player, "ItemHead")` 非空，也就是衣柜里 Head 那一栏有东西（面具、头套、帽子都算）。取不到 `InventoryGet` 时退回遍历 `Player.Appearance`。
 - **为什么不在 `ServerSend` 兜底**：`WheelFortune.js:904/944/957` 有 3 处直接发 `Emote` 的自动旁白（转盘结果），那是游戏自带的叙述，不属于「玩家发表情」，在协议层拦会误伤。
 - **输入框回填**：`ChatRoomSendChat` 在调用 `ChatRoomSendEmote` 之后会无条件清空输入框（`ChatRoom.js:3354`），所以拦下时用微任务把原文写回去，避免玩家白打一遍。不想要这个行为就把 `emoteKeepInputText` 设成 `false`。
-- **公告用 `Type: "Emote"` 而不是 `"Action"`**。R133 收到 `Action` 会拿 `Content` 去 `TextQueryMultiple` 查本地化表（`ChatRoom.js:4562`），自定义文本会被替换成 `⚠️MISSING TEXT` 占位符；`Emote` 不查表。内容以 `*` 开头，接收端的 Emote 格式化逻辑（`ChatRoom.js:3782`）就不会再在句首补一遍发送者名字，最终在房间里显示为斜体的一段 `"Alice" tries to send an emotion, but failed due to he/she's in a mask`。
+- **公告用 `Type: "Emote"` 而不是 `"Action"`**。BC 收到 `Action` 会拿 `Content` 去 `TextQueryMultiple` 查本地化表（`ChatRoom.js:4562`），自定义文本会被替换成 `⚠️MISSING TEXT` 占位符；`Emote` 不查表。内容以 `*` 开头，接收端的 Emote 格式化逻辑（`ChatRoom.js:3782`）就不会再在句首补一遍发送者名字，最终在房间里显示为斜体的一段 `"Alice" tries to send an emotion, but failed due to he/she's in a mask`。
 - **公告有 1.5 秒冷却**，但拦截本身每次都生效。
 - 顺带一提，BC 自己也有语义相同的房主规则 `BlockEmote`（`ChatRoom.js:3502` 那句 `ChatRoomOwnerPresenceRule("BlockEmote")`），可以对照。
 
@@ -279,6 +299,7 @@ ServerSend("ChatRoomChat", { Type: "Emote", ... })
 | 项目 | 操作 | 预期 |
 |---|---|---|
 | 好友遮罩 | 戴上使 blind ≥ 3 的眼罩 → 打开好友列表 | 名字变 `Someone`、编号变 `######`；白名单成员不变 |
+| 好友搜索（R134） | 同上状态下，在好友列表搜索框里输入任意字 | 搜索框仍可用，不报错（v2.2.0 起遮罩只改格内 `span.friend-list-search-cell`，不破坏 R134 的排序/搜索节点） |
 | 蜂鸣 | 同一状态下点好友行的「•••」 | 菜单里没有「Beep」项 |
 | 正常状态 | 摘下眼罩再进好友列表 | 名字编号恢复（列表会重新渲染） |
 | 部分听力 | 戴耳塞使 deaf ≥ 2，让普通角色说话 | 大部分音节模糊，约 1/4 的词可辨认 |
@@ -310,7 +331,7 @@ ServerSend("ChatRoomChat", { Type: "Emote", ... })
 篡改猴是靠脚本头部的 `@version` 判断要不要更新的，所以每次改动只要守住三步：
 
 1. **改代码**：编辑 `bcx-supplement.user.js`。
-2. **提升版本号**：把头部 `// @version      2.1.0` 改成 `2.1.1`（小修小补）、`2.2.0`（加了新规则）或 `3.0.0`（界面/结构大改）。
+2. **提升版本号**：把头部 `// @version      2.2.0` 改成 `2.2.1`（小修小补）、`2.3.0`（加了新规则）或 `3.0.0`（界面/结构大改）。
    版本号必须按 `主.次.修订` 三段递增，**不变就不会更新**。
 3. **推送**：
 
@@ -344,8 +365,8 @@ git push
 
 v1.2.2 起内置了自检命令，按这个顺序看（命令要敲在**游戏里的聊天输入框**，不是浏览器控制台——控制台里 `/` 会被当成正则开头，报 `Invalid regular expression`；控制台请用 `BCXSupplement.diag()`）：
 
-1. **确认脚本版本**：篡改猴面板里必须是 `2.0.0` 或更新（要双语界面得 `2.1.0` 以上）。1.1.x 拦的是脸上的表情图标，不是 `*文字`；1.2.0/1.2.1 有下面表里的两个坑。手动点一次「检查用户脚本更新」，或重开安装页装一次。
-2. **确认 6 个 hook 全绿**：控制台搜 `[BCX-Supplement]`，最后一行应为 `已加载 v2.1.0：6/6 个 hook 生效`。
+1. **确认脚本版本**：篡改猴面板里必须是 `2.0.0` 或更新（要双语界面得 `2.1.0` 以上，要支持 R134 得 `2.2.0` 以上）。1.1.x 拦的是脸上的表情图标，不是 `*文字`；1.2.0/1.2.1 有下面表里的两个坑。手动点一次「检查用户脚本更新」，或重开安装页装一次。
+2. **确认 6 个 hook 全绿**：控制台搜 `[BCX-Supplement]`，最后一行应为 `已加载 v2.2.0：6/6 个 hook 生效`；面板副标题会显示当前游戏版本（`Bondage Club R134`）。
 3. **聊天框敲 `/bcxfix emote`**，逐项对照：
    - `开关 …：关` → `/bcxfix on forbidEmoteWhileHeadOccupied`
    - `ChatRoomSendEmote hook：未挂载` → BC 又改版了，把控制台日志发出来

@@ -1,11 +1,15 @@
 // ==UserScript==
-// @name         BC · BCX 失效规则补充包 (R133)
+// @name         BC · BCX 失效规则补充包 (R133 / R134)
 // @namespace    bcx-supplement.local
-// @version      2.1.0
-// @description  补回 BCX (Bondage Club Extended) 在 BC R133 上已失效的规则：失明时隐藏在线好友、部分听力/听力白名单、关系控制、束缚时限制管理员权限；另附自定义规则「头部栏有物品时禁止发送表情消息」。v2.0 起提供可视化设置面板，每条规则可单独开关；v2.1 起界面中英双语，默认英文，面板右上角可切换
+// @version      2.2.0
+// @description  补回 BCX (Bondage Club Extended) 在 BC R133 / R134 上已失效的规则：失明时隐藏在线好友、部分听力/听力白名单、关系控制、束缚时限制管理员权限；另附自定义规则「头部栏有物品时禁止发送表情消息」。v2.0 起提供可视化设置面板，每条规则可单独开关；v2.1 起界面中英双语，默认英文，面板右上角可切换；v2.2 起适配 BC R134 与 BCX 1.1.25
 // @author       mrc0580
 // @match        https://www.bondageprojects.elementfx.com/*
 // @match        https://bondageprojects.elementfx.com/*
+// @match        https://www.bondageeurope.com/*
+// @match        https://www.bondage-europe.com/*
+// @match        https://www.bondage-asia.com/*
+// @match        https://www.bondageprojects.com/*
 // @match        https://bondage-club.com/*
 // @match        https://www.bondage-club.com/*
 // @updateURL    https://mrc0580.github.io/bcx-supplement/bcx-supplement.user.js
@@ -19,15 +23,18 @@
 /**
  * 说明
  * ---------------------------------------------------------------------------
- * BCX 1.1.22 里有若干规则 hook 的函数在 BC R133 上已经不再被调用，
- * 或者依赖的 DOM 结构已经改版，导致规则勾选后毫无效果。本脚本作为
- * 「补充包」，用 bcModSdk 重新实现这些规则的核心行为，不修改 BCX 本体。
+ * BCX 1.1.22（以及最新的 1.1.25）里有若干规则 hook 的函数在 BC R133 / R134 上
+ * 已经不再被调用，或者依赖的 DOM 结构已经改版，导致规则勾选后毫无效果。
+ * 本脚本作为「补充包」，用 bcModSdk 重新实现这些规则的核心行为，不修改 BCX 本体。
  *
- * 用到的 hook 目标全部在 R133 上验证过存在且仍在被调用：
+ * 用到的 hook 目标全部在 R133 与 R134 上验证过存在且仍在被调用：
  *   FriendListLoadFriendList / FriendListGetAvailableActions  → 好友列表（DOM）
  *   SpeechTransformProcess                                    → 语音模糊（取代 SpeechGarble）
  *   ServerSend                                                → 关系变更与房间管理协议
  *   ChatRoomSendEmote                                         → 表情消息（自定义规则用）
+ *
+ * R134 把 ChatRoom.js / FriendList.js 挪到了 Screens/ 子目录，ChatAdmin 改成了
+ * DOM 界面，但上面这些函数名与调用链没变，所以 hook 全部照旧有效。
  *
  * 配置保存在 localStorage，可在聊天框用 /bcxfix 查看与切换，
  * 也可以在控制台用 BCXSupplement.config 直接改（改完调用 BCXSupplement.save()）。
@@ -38,7 +45,9 @@
 
 	const TAG = "[BCX-Supplement]";
 	const CFG_KEY = "bcx-supplement.config.v1";
-	const MOD_VERSION = "2.1.0";
+	const MOD_VERSION = "2.2.0";
+	/** 当前适配的游戏版本，只用于界面显示与自检文案 */
+	const BC_VERSION = "R134";
 
 	/** 默认配置：全部开启，白名单为空 */
 	const DEFAULTS = {
@@ -638,20 +647,26 @@
 			const numberCell = row.querySelector("td.MemberNumber, .MemberNumber");
 			if (!nameCell || !numberCell) return;
 
+			// R134 把名字/编号塞进了 span.friend-list-search-cell，同一格里还有隐藏的
+			// 排序节点。改这个 span 就行，别把整格 textContent 抹掉——R134 的排序和
+			// 房间搜索都还依赖格内结构（ChatSearch 走 .friend-list-search-cell）。
+			const nameTarget = nameCell.querySelector(".friend-list-search-cell") || nameCell;
+			const numberTarget = numberCell.querySelector(".friend-list-search-cell") || numberCell;
+
 			// 记住原始编号：遮罩之后 textContent 就只剩 ###### 了
 			if (!numberCell.dataset.bcxMemberNumber) {
-				const raw = (numberCell.textContent || "").replace(/[^\d]/g, "");
+				const raw = (numberTarget.textContent || "").replace(/[^\d]/g, "");
 				if (raw) numberCell.dataset.bcxMemberNumber = raw;
 			}
 			// 名字也留一份，关掉规则时用来还原（Player.FriendNames 取不到时兜底）
-			if (!nameCell.dataset.bcxName && nameCell.textContent !== "Someone") {
-				nameCell.dataset.bcxName = nameCell.textContent || "";
+			if (!nameCell.dataset.bcxName && nameTarget.textContent !== "Someone") {
+				nameCell.dataset.bcxName = nameTarget.textContent || "";
 			}
 			const memberNumber = Number(numberCell.dataset.bcxMemberNumber);
 			if (Number.isFinite(memberNumber) && allowed.has(memberNumber)) return;
 
-			if (nameCell.textContent !== "Someone") nameCell.textContent = "Someone";
-			if (numberCell.textContent !== "######") numberCell.textContent = "######";
+			if (nameTarget.textContent !== "Someone") nameTarget.textContent = "Someone";
+			if (numberTarget.textContent !== "######") numberTarget.textContent = "######";
 			row.dataset.bcxMasked = "1";
 		});
 	}
@@ -694,7 +709,8 @@
 
 	// ---------------------------------------------------------------------
 	// 修复 2：Partial hearing / Hearing whitelist
-	//   BCX hook 的 SpeechGarble 在 R133 已无调用点（改用 SpeechTransformProcess）
+	//   BCX hook 的 SpeechGarble 从 R128 起就没有调用点了（改用 SpeechTransformProcess），
+	//   截至 R134 / BCX 1.1.25 依旧如此
 	// ---------------------------------------------------------------------
 
 	function speakerCannotTalk(C) {
@@ -781,7 +797,8 @@
 	// ---------------------------------------------------------------------
 	// 修复 3：关系控制 + 房间管理限制
 	//   BCX hook 的 ChatRoomOwnershipOptionIs / ChatRoomLovershipOptionIs /
-	//   ChatRoomIsOwnedByPlayer / ChatRoomAdminAction 在 R133 已无调用点
+	//   ChatRoomIsOwnedByPlayer / ChatRoomAdminAction 早已无调用点（R134 把管理界面
+	//   整体改成 DOM 之后更没有钩子可用），所以统一改在协议层
 	//   → 改在协议层 ServerSend 上拦截
 	// ---------------------------------------------------------------------
 
@@ -889,7 +906,7 @@
 	// 的那条消息，不是脸上的表情图标（facial expression）。两者在 BC 里是
 	// 完全无关的两套东西：前者是聊天内容，后者是角色外观。
 	//
-	// R133 里玩家主动发出的表情消息只有一条必经之路（ChatRoom.js:3500）：
+	// R133/R134 里玩家主动发出的表情消息只有一条必经之路（R134：ChatRoom.js:3581）：
 	//
 	//   *文字          （聊天框输入，ChatRoom.js:3352 判断）
 	//   50%*文字       （带成功率的表情）
@@ -929,7 +946,7 @@
 	 * 在指定分组里找已装备的物品，命中返回 { group, item }，否则 null。
 	 *
 	 * 先走官方 InventoryGet，但它内部还要求 A.Asset.Group.Family === Player.AssetFamily
-	 * （见 R133 Scripts/Inventory.js:681），跨家族/中立家族的物品会被判成 null；
+	 * （见 R134 Scripts/Inventory.js:681），跨家族/中立家族的物品会被判成 null；
 	 * 所以再补一遍不比对家族的 Appearance 扫描，两条路任一命中都算「有物品」。
 	 */
 	function equippedInGroups(groupNames) {
@@ -1984,7 +2001,7 @@
 					el("div", { class: "bcxfix-title", text: t("title") }),
 					el("div", {
 						class: "bcxfix-sub",
-						text: `BCX Supplement v${MOD_VERSION} · Bondage Club R133 · ${t("sub")}`,
+						text: `BCX Supplement v${MOD_VERSION} · Bondage Club ${BC_VERSION} · BCX 1.1.25 · ${t("sub")}`,
 					}),
 				]),
 				el(
@@ -2131,8 +2148,10 @@
 				/* 拿不到就退回缓存的名字 */
 			}
 			if (!name && nameCell && nameCell.dataset.bcxName) name = nameCell.dataset.bcxName;
-			if (nameCell) nameCell.textContent = name || (Number.isFinite(number) ? `#${number}` : "Someone");
-			if (numberCell) numberCell.textContent = Number.isFinite(number) ? String(number) : "######";
+			const nameTarget = nameCell ? nameCell.querySelector(".friend-list-search-cell") || nameCell : null;
+			const numberTarget = numberCell ? numberCell.querySelector(".friend-list-search-cell") || numberCell : null;
+			if (nameTarget) nameTarget.textContent = name || (Number.isFinite(number) ? `#${number}` : "Someone");
+			if (numberTarget) numberTarget.textContent = Number.isFinite(number) ? String(number) : "######";
 			delete row.dataset.bcxMasked;
 		});
 	}

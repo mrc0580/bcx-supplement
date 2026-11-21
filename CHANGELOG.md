@@ -2,6 +2,17 @@
 
 版本号规则：`主.次.修订`。修改后必须提升 `@version`，否则篡改猴不会拉取更新。
 
+## v2.2.0
+
+**适配 BC R134 与 BCX 1.1.25**。R134 把 ChatRoom / FriendList 换目录、把聊天室管理界面整个改成 DOM，但本包依赖的函数与协议没变，所以主要是复核 + 补两个真实缺口。
+
+- **补全 `@match` 镜像**（真实 bug）：官方入口页会把人分流到 `bondageprojects.elementfx.com` / `bondageeurope.com` / `bondage-europe.com` / `bondage-asia.com` / `bondage-club.com`，之前只写了 elementfx 与 bondage-club.com，**从欧洲/亚洲镜像进游戏时脚本根本不会加载**。现在全部覆盖。
+- **好友遮罩适配 R134 新结构**：R134 把名字/编号包进 `span.friend-list-search-cell`，格内还有隐藏排序节点。之前直接改整格 `textContent` 会把它们抹掉；现在只改那个 span，R134 的排序与房间搜索不受影响（遮罩/还原都改了）。
+- **面板副标题显示实际游戏版本**：`BCX Supplement v2.2.0 · Bondage Club R134 · BCX 1.1.25 · …`，新增内部常量 `BC_VERSION` 便于以后改。
+- **复核结论**（无头 Chrome + CDP 直连真实 R134 页面，2026-11-21）：6/6 hook 挂载成功；表情拦截、好友遮罩/还原、蜂鸣过滤、`AccountLovership.Propose` / `AccountOwnership.Accept` / `Release` 拦截、`ChatRoomAdmin.Promote` 拦截而 `Kick` 放行、部分听力、听力白名单、`/bcxfix` 注册、偏好设置入口注册，全部通过。
+- **BCX 1.1.25 现状**：`alt_hide_friends` 仍在找 `button.fl-online-friends-content`，`speech_partial_hearing` 仍在 hook 已经不存在的 `SpeechGarble`，这两条依旧无效；`alt_room_admin_limit` 已被 BCX 自己修好（改成 hook `ChatAdminLoad`）。同时装两个时请把 BCX 那几条关掉。
+- 文档：中英文 README 各加「R134 复核结果」表（文件重排 / 管理界面 DOM 化 / 好友行结构 / 语音 / 表情 / 扩展接口 / 发送队列逐项说明）、镜像覆盖说明、R134 好友搜索自测项。
+
 ## v2.1.0
 
 **中英双语界面**，默认英文，面板右上角一键切换。

@@ -1,12 +1,13 @@
-# BCX Broken-Rules Supplement (BC R133)
+# BCX Broken-Rules Supplement (BC R133 / R134)
 
 **English** | [中文](README.md)
 
-Several rules in BCX (Bondage Club Extended) 1.1.22 hook functions that are no longer called by BC R133 — ticking them has no effect at all. This supplement re-implements the core behaviour of those rules with `bcModSdk`, **without modifying BCX itself**, so it can be switched off independently at any time. It also ships one custom rule BCX doesn't have: **forbid sending emote messages while the Head slot is occupied** (the `*`-prefixed Emote chat message — not the facial expression icon on the character's face).
+Several rules in BCX (Bondage Club Extended) 1.1.22 hook functions that are no longer called by BC R133 — ticking them has no effect at all. As of **BCX 1.1.25 + BC R134** those three (`alt_hide_friends`, `speech_partial_hearing`, `alt_hearing_whitelist`) are **still broken**. This supplement re-implements the core behaviour of those rules with `bcModSdk`, **without modifying BCX itself**, so it can be switched off independently at any time. It also ships one custom rule BCX doesn't have: **forbid sending emote messages while the Head slot is occupied** (the `*`-prefixed Emote chat message — not the facial expression icon on the character's face).
 
 - Main file: `bcx-supplement.user.js`
-- Compatibility: BC R128 and above (after the friend-list rework); every hook target verified on R133
-- Current version: **v2.1.0** (see [CHANGELOG.md](CHANGELOG.md))
+- Compatibility: BC R128 and above (after the friend-list rework); **every hook target verified on both R133 and R134**
+- Works with BCX: 1.1.22 – **1.1.25**
+- Current version: **v2.2.0** (see [CHANGELOG.md](CHANGELOG.md))
 - **Since v2.0 there is an in-game settings panel**: one card per rule, each switchable on its own, with parameter editing and hook status. Entry points: Preferences → Extensions, the floating button on the right edge, or `/bcxfix ui` in chat
 - **Since v2.1 the interface is bilingual**: the panel is English by default and the `🌐` button in the header toggles Chinese/English, remembered across sessions
 
@@ -39,7 +40,7 @@ Alternate sources (identical content; pick one, but if you install from one, cha
 
 ## 1. Covered rules
 
-| BCX rule | Rule ID | Why it breaks on R133 | Implementation in this supplement |
+| BCX rule | Rule ID | Why it breaks (same on R133 / R134) | Implementation in this supplement |
 |---|---|---|---|
 | Hide online friends if blind | `alt_hide_friends` | Depends on `button.fl-online-friends-content`, which no longer exists after the R128 "•••" menu rework | Hooks `FriendListLoadFriendList` to rewrite table cells directly; hooks `FriendListGetAvailableActions` to filter out the `beep` action |
 | Partial hearing | `speech_partial_hearing` | The hooked `SpeechGarble` has 0 call sites (replaced by `SpeechTransformProcess`) | Hooks `SpeechTransformProcess`, rebuilding garbled text word by word |
@@ -51,6 +52,25 @@ Alternate sources (identical content; pick one, but if you install from one, cha
 | Forbid club owner changes | `rc_club_owner` | `ChatRoomOwnershipOptionIs` has 0 call sites (the admin-screen hook still works) | Hooks `ServerSend`, intercepting `Accept` (when unowned) and `Break` away from the owner |
 | Limit bound admin power | `alt_room_admin_limit` | `ChatRoomAdminAction` has 0 call sites | Hooks `ServerSend`, blocking every `ChatRoomAdmin` action except `Kick` / `Ban` while restrained |
 | **Forbid sending emote messages while Head is occupied** (added here; BCX has no such rule) | `forbid_emote_in_mask` | — | Hooks `ChatRoomSendEmote` — `*text`, `/me`, `/action`, `/attempt` and Mu-style `:text` all converge here; when blocked, an announcement is sent to the room; plus an optional `ServerSend` protocol-level backstop |
+
+### R134 verification (2026-11-21)
+
+BC R134 brought several **large** refactors. Each was checked against this supplement:
+
+| R134 change | What actually changed | Impact on this supplement |
+|---|---|---|
+| File layout | `ChatRoom.js` → `Screens/Online/ChatRoom/`, `FriendList.js` → `Screens/Character/FriendList/`, `Commands.js` moved out of `Scripts/` | None. Still plain `<script>` globals; `bcModSdk` hooks by function name, the path is irrelevant |
+| Chat admin screen rewritten as DOM | The old canvas `ChatAdminRun` is gone; the new file is `Screens/Online/ChatAdmin/ChatAdmin.js`, and BCX had to move its hook from `ChatAdminRun` to `ChatAdminLoad` | None. This supplement has always intercepted the `ChatRoomAdmin` protocol in `ServerSend`, never a UI function |
+| Friend list row internals | Names / numbers are now wrapped in `span.friend-list-search-cell`, and the cell also holds a hidden sorting node | **Adapted**: v2.2.0 rewrites only that span, so R134 sorting and chat search keep working |
+| Relationship / admin protocols | `Propose/Accept/Release/Break` for `AccountOwnership` / `AccountLovership`, and `Kick/Ban/Update` for `ChatRoomAdmin`, are all unchanged | None |
+| Speech pipeline | `SpeechTransformProcess(C, text, effects, ignoreOOC)` unchanged, receiver effects still `["deafen"]`; R134's new "muffle whispers when deafened" uses the same branch | None (partial hearing / whitelist also apply to whispers) |
+| Emote messages | `ChatRoomSendEmote(msg)` is still the single funnel (R134 `ChatRoom.js:3581`), now preceded by BC's own `ChatRoomOwnerPresenceRule("BlockEmote")` | None |
+| Extension settings API | `PreferenceRegisterExtensionSetting` contract unchanged; `PreferenceSubscreenExtensionsExit` became `async` and calls `exit()` unconditionally | None (this script always provides `exit` / `unload`) |
+| Server send | `ServerSend` is now a rate-limited queue | None (interception happens before queueing) |
+
+**Measured** (headless Chrome + CDP against the live R134 build, 2026-11-21): 6/6 hooks attached; emote blocking, friend masking/restoring, beep filtering, `AccountLovership.Propose` / `AccountOwnership.Accept` / `Release` blocking, `ChatRoomAdmin.Promote` blocked while `Kick` passes, partial hearing, hearing whitelist, `/bcxfix` registration and the Preferences entry all passed.
+
+> This supplement does **not** patch BCX. BCX's own three rules are still broken (`alt_hide_friends` still looks for `button.fl-online-friends-content`, `speech_partial_hearing` still hooks the non-existent `SpeechGarble`). If you run both, **turn those three off in BCX** and use this supplement instead, otherwise they fight each other.
 
 Not included: the "room is blocked" tooltip of `block_entering_rooms`. The **blocking itself still works** (it goes through `ChatSearchJoin`); only that tooltip in the search results is broken, which is purely cosmetic.
 
@@ -71,12 +91,12 @@ Not included: the "room is blocked" tooltip of `block_entering_rooms`. The **blo
 [BCX-Supplement] ✓ hooked ServerSend  (rc_* / alt_room_admin_limit)
 [BCX-Supplement] ✓ hooked ChatRoomSendEmote  (forbid_emote_in_mask（新增）)
 [BCX-Supplement] ✓ hooked ServerSend  (forbid_emote_in_mask · 协议层兜底（可选）)
-[BCX-Supplement] 已加载 v1.2.2：6/6 个 hook 生效
+[BCX-Supplement] 已加载 v2.2.0：6/6 个 hook 生效
 ```
 
-(The last line reads "loaded v1.2.2: 6/6 hooks active".)
+(The last line reads "loaded v2.2.0: 6/6 hooks active".)
 
-The `@match` entries are already in the header, covering `www.bondageprojects.elementfx.com` / `bondageprojects.elementfx.com` / `bondage-club.com`. If you use another mirror, add its domain to `@match`.
+The `@match` entries are already in the header, covering every mirror the official entry page (<https://www.bondageprojects.com/club_game/>) redirects to: `bondageprojects.elementfx.com`, `bondageeurope.com`, `bondage-europe.com`, `bondage-asia.com`, `bondage-club.com` (with and without `www.`). **Only v2.2.0 covers the European and Asian mirrors** — earlier versions listed just elementfx and bondage-club.com, so the script never loaded at all when you entered through the European mirror.
 
 ### Option B: manual paste (temporary debugging only)
 
@@ -87,7 +107,7 @@ Extension panel → "Add new script" → paste the whole `bcx-supplement.user.js
 FUSAM can load a local script through a URL parameter (see "Developing an Addon for FUSAM" in the official docs):
 
 1. Serve the directory containing the script, e.g. `python -m http.server 8000`.
-2. Open `https://www.bondageprojects.elementfx.com/R133/BondageClub/?fusam=http://localhost:8000/bcx-supplement.user.js&fusamType=eval`
+2. Open `https://www.bondageprojects.elementfx.com/R134/BondageClub/?fusam=http://localhost:8000/bcx-supplement.user.js&fusamType=eval`
 3. A "Local Development" addon appears in FUSAM; toggle it on.
 
 ### Option D: quick try (lost on refresh)
@@ -191,12 +211,12 @@ BCXSupplement.status();    // check whether every hook is in place
 
 ## 4. Implementation notes
 
-**Every hook target is a function that is still called in R133**, not a deprecated leftover that merely looks present:
+**Every hook target is a function that is still called in R133 / R134**, not a deprecated leftover that merely looks present:
 
-- `FriendListLoadFriendList`: builds the friend-list DOM synchronously in R133, so a post-hook can read `.friend-list-row` directly.
-- `FriendListGetAvailableActions`: the data source of R133's "•••" menu; action ids are `delete / add / beep / reply / copy / react`, so filtering `beep` matches BCX's old "disable the beep button".
-- `SpeechTransformProcess`: R133's speech-processing entry point; the receiver-side effect is always `["deafen"]`, so only that branch is touched.
-- `ServerSend`: relationships and room administration all ultimately become `AccountOwnership` / `AccountLovership` / `ChatRoomAdmin` messages, so intercepting at this layer is more robust than hooking each menu function.
+- `FriendListLoadFriendList`: builds the friend-list DOM synchronously, so a post-hook can read `.friend-list-row` directly (R134: `Screens/Character/FriendList/FriendList.js`).
+- `FriendListGetAvailableActions`: the data source of the "•••" menu (on R134 it returns objects from `FriendListActionDefinitions`); action ids are still `delete / add / beep / reply / copy / react`, so filtering `beep` matches BCX's old "disable the beep button".
+- `SpeechTransformProcess`: the speech-processing entry point; the receiver-side effect is always `["deafen"]`, so only that branch is touched.
+- `ServerSend`: relationships and room administration all ultimately become `AccountOwnership` / `AccountLovership` / `ChatRoomAdmin` messages, so intercepting at this layer is more robust than hooking each menu function. R134's DOM admin rewrite proves the point: the UI functions changed wholesale, not a single protocol name did.
 
 **Deferred hooking**: BC's scripts load synchronously in order, so when `bcModSdk` appears the functions in `Screens/*.js` may not be defined yet. The script hooks each target "once the function exists", retrying every 500 ms for up to 60 seconds, so nothing is missed because of load order.
 
@@ -233,7 +253,7 @@ When you add a rule or a field later, write `en` / `descEn` / `hintEn` alongside
 
 First, what exactly is blocked: an **emote message** is chat content with `Type: "Emote"` on the receiving side, displayed in the room as a line of italic text; a **facial expression** is the emotional icon on the character's face (blush, frown, etc.). The two are unrelated in BC, and this rule governs the former.
 
-In R133 there is only one mandatory path for player-initiated emote messages (`ChatRoom.js:3500`); every syntax converges on the same function:
+In R133 / R134 there is only one mandatory path for player-initiated emote messages (R134: `Screens/Online/ChatRoom/ChatRoom.js:3581`); every syntax converges on the same function:
 
 ```
 *text                       typed in chat, prefix detected at ChatRoom.js:3352
@@ -257,7 +277,7 @@ A few details:
 - **The condition** is that `InventoryGet(Player, "ItemHead")` is non-null, i.e. the Head slot in the wardrobe holds something (masks, hoods and hats all count). If `InventoryGet` is unavailable it falls back to scanning `Player.Appearance`.
 - **Why not fall back to `ServerSend`**: `WheelFortune.js:904/944/957` send three automatic `Emote` narrations (wheel results). Those are built-in game narration, not "the player sending an emote", and blocking at the protocol layer would hit them by mistake.
 - **Input restore**: `ChatRoomSendChat` clears the input box unconditionally after calling `ChatRoomSendEmote` (`ChatRoom.js:3354`), so on blocking the original text is written back in a microtask to save the player from retyping. Set `emoteKeepInputText` to `false` to disable this.
-- **The announcement uses `Type: "Emote"`, not `"Action"`.** In R133 a received `Action` passes `Content` to `TextQueryMultiple` for localization lookup (`ChatRoom.js:4562`), and custom text gets replaced by the `⚠️MISSING TEXT` placeholder; `Emote` does no lookup. Because the content starts with `*`, the receiver-side Emote formatter (`ChatRoom.js:3782`) won't prepend the sender name again, so the room finally shows an italic line: `"Alice" tries to send an emotion, but failed due to he/she's in a mask`.
+- **The announcement uses `Type: "Emote"`, not `"Action"`.** A received `Action` passes `Content` to `TextQueryMultiple` for localization lookup (`ChatRoom.js:4562`), and custom text gets replaced by the `⚠️MISSING TEXT` placeholder; `Emote` does no lookup. Because the content starts with `*`, the receiver-side Emote formatter (`ChatRoom.js:3782`) won't prepend the sender name again, so the room finally shows an italic line: `"Alice" tries to send an emotion, but failed due to he/she's in a mask`.
 - **The announcement has a 1.5-second cooldown**, but the blocking itself applies every time.
 - Incidentally, BC has its own semantically identical room-owner rule `BlockEmote` (that `ChatRoomOwnerPresenceRule("BlockEmote")` at `ChatRoom.js:3502`) for comparison.
 
@@ -282,6 +302,7 @@ The supplement uses **global switches** and has none of BCX's "who it applies to
 | Item | Action | Expected |
 |---|---|---|
 | Friend masking | Wear a blindfold that brings blind ≥ 3 → open the friend list | Names become `Someone`, numbers become `######`; whitelisted members are unchanged |
+| Friend search (R134) | In the same state, type anything into the friend-list search box | Search keeps working, no errors (since v2.2.0 only `span.friend-list-search-cell` is rewritten, so R134's sorting/search nodes survive) |
 | Beep | In the same state, click "•••" on a friend row | No "Beep" entry in the menu |
 | Normal state | Take the blindfold off and reopen the friend list | Names and numbers restored (the list re-renders) |
 | Partial hearing | Wear earplugs to reach deaf ≥ 2 and let a normal character speak | Most syllables garbled, about 1/4 of words recognizable |
@@ -347,8 +368,8 @@ git push
 
 Since v1.2.2 there is a built-in self-check. Go through it in this order (the commands go into the **in-game chat box**, not the browser console — a leading `/` is parsed as a regex there and throws `Invalid regular expression`; in the console use `BCXSupplement.diag()` instead):
 
-1. **Confirm the script version**: the Tampermonkey dashboard must show `2.0.0` or newer (`2.1.0`+ for the bilingual UI). Version 1.1.x blocked the facial-expression icon rather than `*text`; 1.2.0/1.2.1 had the two bugs listed below. Click "Check for userscript updates" once, or reinstall from the install page.
-2. **Confirm all 6 hooks are green**: search the console for `[BCX-Supplement]`; the last line should read `已加载 v2.1.0：6/6 个 hook 生效`.
+1. **Confirm the script version**: the Tampermonkey dashboard must show `2.0.0` or newer (`2.1.0`+ for the bilingual UI, `2.2.0`+ for R134 support). Version 1.1.x blocked the facial-expression icon rather than `*text`; 1.2.0/1.2.1 had the two bugs listed below. Click "Check for userscript updates" once, or reinstall from the install page.
+2. **Confirm all 6 hooks are green**: search the console for `[BCX-Supplement]`; the last line should read `已加载 v2.2.0：6/6 个 hook 生效`. The panel subtitle also shows the game version it is running on (`Bondage Club R134`).
 3. **Type `/bcxfix emote` in chat** and check each line:
    - `开关 …：关` → run `/bcxfix on forbidEmoteWhileHeadOccupied`
    - `ChatRoomSendEmote hook：未挂载` → BC changed again; send me the console log
