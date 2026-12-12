@@ -425,6 +425,15 @@ canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → 
 
 ### 排错
 
+**控制台提示 `BCPlusSlotClick is not defined`** = 脚本没在页面上下文跑起来（没装 / 被禁用 / 被沙箱隔离）。用仓库里的控制台版最快定位：把 [`docs/bcplus-console-test.js`](docs/bcplus-console-test.js) 整段粘进 Console 回车。
+
+- 打印「控制台版已安装」→ 逻辑没问题，油猴那边是安装或沙箱问题；v1.0.1 已加 `@inject-into page` 强制页面上下文，重装一次即可
+- 打印「已存在 v…」→ 油猴脚本其实在跑，检查是不是版本还是 1.0.0
+- 报错 → 把报错发出来
+
+v1.0.1 起 API 同时挂在 `window` 和 `document` 上，沙箱环境下控制台敲 `document.BCPlusSlotClick.diag()` 也能看状态。
+
+
 ```js
 BCPlusSlotClick.version        // "1.0.0"
 BCPlusSlotClick.diag()         // 环境、区域、偏移、MouseX/MouseY

@@ -2,6 +2,14 @@
 
 版本号规则：`主.次.修订`。修改后必须提升 `@version`，否则篡改猴不会拉取更新。
 
+## v3.1.0 · bcplus-slot-click.user.js v1.0.1
+
+- 修复「控制台敲 `BCPlusSlotClick` 报未定义」：加 `@inject-into page` 强制页面上下文注入；API 同时挂到 `unsafeWindow` / `window` / `document` 三处
+- `InformationSheetClick`、`MainCanvas`、`MouseX/MouseY` 统一走页面上下文取值，避免油猴沙箱里读到的是隔离副本
+- `diag()` 新增 `pageContext` / `informationSheetClickVisible` / `mainCanvasVisible`，一眼看出是否被沙箱隔离
+- 新增控制台版 `docs/bcplus-console-test.js`（同一逻辑，页面上下文直跑，用于区分「没装」和「装了但被隔离」，刷新即失效）
+- 判定表 13 用例对两个版本各跑一遍，全过
+
 ## v3.1.0
 
 **回退 v3.0.0 的全屏点击转发层。** 我上一版判断错了范围：BCX 在 R134 上本来就不需要它。

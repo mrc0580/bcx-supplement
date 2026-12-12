@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BC+ 信息表按钮点击修复 (R134)
 // @namespace    bcx-supplement.local
-// @version      1.0.0
+// @version      1.0.1
 // @description  只修复 BC+ 在 BC R134 信息表上「图标可见、点了没反应」：R134 把 Information Sheet 改成 DOM 后 InformationSheetClick() 成了空函数。本脚本只在 BC+ 自己那个 90×90 的按钮格子里把点击转发回画布坐标，其他区域一律不碰，因此不会重复触发 BCX / LSCG / ECHS 的点击。
 // @author       mrc0580
 // @match        https://www.bondageprojects.elementfx.com/*
@@ -17,6 +17,7 @@
 // @supportURL   https://github.com/mrc0580/bcx-supplement/issues
 // @homepageURL  https://github.com/mrc0580/bcx-supplement
 // @run-at       document-idle
+// @inject-into  page
 // @grant        none
 // ==/UserScript==
 
@@ -47,14 +48,33 @@
 (function () {
 	'use strict';
 
-	if (window.BCPlusSlotClick) {
-		console.log('[BC+ Slot Click] 已存在，跳过重复安装');
+	const existing = (() => {
+		try { if (typeof unsafeWindow !== 'undefined' && unsafeWindow && unsafeWindow.BCPlusSlotClick) return unsafeWindow.BCPlusSlotClick; } catch (e) { /* noop */ }
+		try { if (window.BCPlusSlotClick) return window.BCPlusSlotClick; } catch (e) { /* noop */ }
+		try { if (document.BCPlusSlotClick) return document.BCPlusSlotClick; } catch (e) { /* noop */ }
+		return null;
+	})();
+	if (existing) {
+		console.log(`[BC+ Slot Click] 已存在（v${existing.version}），跳过重复安装`);
 		return;
 	}
 
-	const VERSION = '1.0.0';
+	const VERSION = '1.0.1';
 	const TAG = '[BC+ Slot Click]';
 	const SHEET_ID = 'information-sheet-screen';
+
+	/**
+	 * 页面上下文。Violentmonkey / Tampermonkey 在某些设置下会把脚本放进沙箱，
+	 * 这时 window 上的属性和 InformationSheetClick 都跟页面对不上：
+	 * 脚本自己在跑，但控制台敲 BCPlusSlotClick 会说「未定义」，转发也调不到插件的 hook。
+	 * @inject-into page 负责让脚本进页面上文；这里再用 unsafeWindow 兜一层。
+	 */
+	const PAGE = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+	const pageFn = (name) => {
+		try { if (PAGE && typeof PAGE[name] === 'function') return PAGE[name]; } catch (e) { /* noop */ }
+		try { if (typeof globalThis[name] === 'function') return globalThis[name]; } catch (e) { /* noop */ }
+		return null;
+	};
 
 	/** BC+ 按钮所在的那一行（画布坐标，2000×1000） */
 	const DEFAULT_REGION = { x: 1355, y: 685, w: 435, h: 90 };
@@ -71,6 +91,10 @@
 	const NATIVE_INPUT = 'input, textarea, select, option, [contenteditable=""], [contenteditable="true"]';
 
 	function canvasEl() {
+		try {
+			const mc = PAGE.MainCanvas;
+			if (mc && mc.canvas) return mc.canvas;
+		} catch (e) { /* noop */ }
 		try {
 			if (typeof MainCanvas !== 'undefined' && MainCanvas && MainCanvas.canvas) return MainCanvas.canvas;
 		} catch (e) { /* noop */ }
@@ -101,8 +125,9 @@
 	}
 
 	function setMouse(x, y) {
-		try { window.MouseX = x; } catch (e) { /* noop */ }
-		try { window.MouseY = y; } catch (e) { /* noop */ }
+		try { PAGE.MouseX = x; } catch (e) { /* noop */ }
+		try { PAGE.MouseY = y; } catch (e) { /* noop */ }
+		try { if (PAGE !== window) { window.MouseX = x; window.MouseY = y; } } catch (e) { /* noop */ }
 	}
 
 	function remember(ev) {
@@ -136,8 +161,7 @@
 	}
 
 	function forward(state) {
-		let handler = null;
-		try { handler = typeof InformationSheetClick === 'function' ? InformationSheetClick : null; } catch (e) { handler = null; }
+		const handler = pageFn('InformationSheetClick');
 		if (!handler) return false;
 		setMouse(state.canvas[0], state.canvas[1]);
 		try {
@@ -195,7 +219,7 @@
 	document.addEventListener('pointerdown', onPointerDown, true);
 	document.addEventListener('click', onClick, true);
 
-	window.BCPlusSlotClick = {
+	const API = {
 		version: VERSION,
 		/** 只读：默认区域 */
 		defaultRegion: () => ({ ...DEFAULT_REGION }),
@@ -240,10 +264,15 @@
 				region: { ...region },
 				shift: { ...shift },
 				canvas: cv ? { offset: [cv.offsetLeft, cv.offsetTop], client: [cv.clientWidth, cv.clientHeight] } : null,
-				MouseX: typeof MouseX === 'undefined' ? 'undefined' : MouseX,
-				MouseY: typeof MouseY === 'undefined' ? 'undefined' : MouseY,
+				MouseX: (() => { try { return PAGE.MouseX; } catch (e) { return 'err'; } })(),
+				MouseY: (() => { try { return PAGE.MouseY; } catch (e) { return 'err'; } })(),
+				pageContext: PAGE === window ? 'window' : 'unsafeWindow',
+				informationSheetClickVisible: !!pageFn('InformationSheetClick'),
+				mainCanvasVisible: !!canvasEl(),
 				informationSheetClick: (() => {
-					try { return Function.prototype.toString.call(InformationSheetClick).slice(0, 120); } catch (e) { return 'err'; }
+					const fn = pageFn('InformationSheetClick');
+					if (!fn) return 'not-visible';
+					try { return Function.prototype.toString.call(fn).slice(0, 120); } catch (e) { return 'err'; }
 				})(),
 				forwarded,
 				skipped,
@@ -254,5 +283,10 @@
 		},
 	};
 
-	console.log(`${TAG} v${VERSION} 已安装（只接管 BC+ 按钮格子 y=${region.y}~${region.y + region.h}）`);
+	// 三处都挂上：页面上下文一处，document 一处（沙箱环境下控制台也能直接敲）
+	try { PAGE.BCPlusSlotClick = API; } catch (e) { /* noop */ }
+	try { window.BCPlusSlotClick = API; } catch (e) { /* noop */ }
+	try { document.BCPlusSlotClick = API; } catch (e) { /* noop */ }
+
+	console.log(`${TAG} v${VERSION} 已安装（只接管 BC+ 按钮格子 y=${region.y}~${region.y + region.h}，画布点击函数可见：${pageFn('InformationSheetClick') ? '是' : '否'}）`);
 })();
