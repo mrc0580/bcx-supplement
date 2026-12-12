@@ -7,10 +7,10 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 - 主文件：`bcx-supplement.user.js`
 - 适用：BC R128 及以上（好友列表改版之后）；**R133 与 R134 都逐个 hook 目标核对过**
 - 配套 BCX：1.1.22 ~ **1.1.25**
-- 当前版本：**v3.1.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）。v3.0 曾内置全屏点击转发，会与 BCX 原生点击重复触发，**v3.1 已回退**
+- 当前版本：**v3.2.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
 - **v2.0 起自带设置面板**：每条规则一张卡片，可单独开关，带参数编辑与 hook 状态提示。入口在「偏好设置 → 扩展」、屏幕右侧悬浮按钮，或聊天框 `/bcxfix ui`
 - **v2.1 起界面中英双语**：面板默认英文，右上角 `🌐` 按钮一键切换中文/英文，选择会记住
-- BC+ 的按钮点击问题**不在本脚本内**：见第九节，用独立的 `bcplus-slot-click.user.js`
+- **v3.2 起内置 R134 信息表窄区点击转发**：修掉 BC+ 图标「看得见、点不动」（见第九节）；只接管 BC+ 的按钮格子，不碰 BCX
 
 ## 安装（一键）
 
@@ -386,7 +386,7 @@ v1.2.2 修掉的两个问题，表现都是「完全没反应、控制台也不�
 
 ---
 
-## 九、BC+ 在 R134 上点不动：用 bcplus-slot-click.user.js（不在本包内）
+## 九、BC+ 在 R134 上点不动：窄区点击转发（v3.2 内置）
 
 这个功能**故意不做进补充包**。v3.0.0 曾经把它内置成全屏转发，结果把 BCX 打挂了，原因如下。
 
@@ -417,7 +417,7 @@ canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → 
 
 ### 现在的做法
 
-`bcplus-slot-click.user.js`（独立脚本，v1.0.0）只接管 BC+ 那一个按钮格子：
+本脚本内置的转发层只接管 BC+ 那一个按钮格子：
 
 - BC+ 的格子来自 `gui.js buttonSlot()`：候选 `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`；BCX 占 1815（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。所以 BC+ 一定落在 `y=685` 这一行；
 - 默认转发区域 `x=1355..1905, y=685..890`（BC+ 的五个候选 x 槽全包，纵向 685/765/800 三行全包），**并且**要求信息表 DOM 真的存在、点击目标不是画布本体、不是 `input/textarea/select/[contenteditable]`；
@@ -435,7 +435,7 @@ v1.0.1 起 API 同时挂在 `window` 和 `document` 上，沙箱环境下控制�
 
 
 ```js
-BCPlusSlotClick.version        // "1.0.3"
+BCPlusSlotClick.version        // "3.2.0"（与主版本一致）
 BCPlusSlotClick.diag()         // 环境、区域、偏移、MouseX/MouseY
 BCPlusSlotClick.log()          // 最近 20 次点击：target / reason / forwarded / canvas 坐标
 BCPlusSlotClick.shift(6, 0)    // 转发坐标整体向右平移 6px（你觉得点偏了就调这个）

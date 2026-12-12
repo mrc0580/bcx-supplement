@@ -62,7 +62,7 @@
 </head>
 <body>
 <main>
-  <h1>BCX 失效规则补充包<span class="badge">v3.1.0</span></h1>
+  <h1>BCX 失效规则补充包<span class="badge">v3.2.0</span></h1>
   <p class="sub">Bondage Club R133 / R134 · 用 bcModSdk 补回 BCX 1.1.22 – 1.1.25 里已经失效的规则</p>
   <p class="lang"><a class="on" href="./README.md">中文说明</a> · <a href="./README.en.md">English README</a></p>
 
@@ -70,12 +70,12 @@
   <p class="hint">需要先装 <a href="https://www.tampermonkey.net/">Tampermonkey</a> 或 <a href="https://violentmonkey.github.io/">Violentmonkey</a>。装好后会跟随本页自动更新。</p>
 
   <div class="card">
-    <h2>v3.1：回退全屏转发，BC+ 改用窄区补丁</h2>
+    <h2>v3.2：BC+ 点击修复并入主包</h2>
     <ul>
       <li>v3.0 内置的全屏点击转发会与 BCX 原生点击<b>重复触发</b>（勾选框勾上又取消、权限页开了又关），已移除</li>
       <li>本包逻辑回到 v2.2.0，只负责规则补充，不再碰画布点击</li>
-      <li>BC+ 改用独立脚本 <a href="./bcplus-slot-click.user.js">bcplus-slot-click.user.js</a> 1.0.3：只接管 BC+ 的按钮格子（x 1355~1905, y 685~890），其他区域一个事件都不碰 —— 已真机验证可正常打开</li>
-      <li>排错：<code>BCPlusSlotClick.log()</code> / <code>.diag()</code> / <code>.shift(dx, dy)</code></li>
+      <li>BC+ 点击修复内置：只接管 BC+ 的按钮格子（<code>x 1355~1905, y 685~890</code>），其他区域一个事件都不碰 —— 已真机验证可正常打开</li>
+      <li>排错：控制台 <code>BCPlusSlotClick.log()</code> / <code>.diag()</code> / <code>.shift(dx, dy)</code></li>
       <li>控制台提示「BCPlusSlotClick is not defined」？先用 <a href="./docs/bcplus-console-test.js">docs/bcplus-console-test.js</a> 整段粘进 Console 定位</li>
     </ul>
   </div>
@@ -124,7 +124,6 @@
     <ul>
       <li>jsDelivr：<a href="https://fastly.jsdelivr.net/gh/mrc0580/bcx-supplement@main/bcx-supplement.user.js">fastly.jsdelivr.net</a>（分支引用约 12 小时缓存）</li>
       <li>仓库主页：<a href="https://github.com/mrc0580/bcx-supplement">github.com/mrc0580/bcx-supplement</a></li>
-      <li>BC+ 点击修复（独立脚本）：<a href="./bcplus-slot-click.user.js">bcplus-slot-click.user.js</a></li>
       <li>变更记录：<a href="./CHANGELOG.md">CHANGELOG.md</a></li>
       <li>文档：<a href="./README.md">README.md</a>（中文）· <a href="./README.en.md">README.en.md</a>（English）</li>
     </ul>

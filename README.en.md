@@ -7,9 +7,9 @@ Several rules in BCX (Bondage Club Extended) 1.1.22 hook functions that are no l
 - Main file: `bcx-supplement.user.js`
 - Compatibility: BC R128 and above (after the friend-list rework); **every hook target verified on both R133 and R134**
 - Works with BCX: 1.1.22 – **1.1.25**
-- Current version: **v3.1.0** (see [CHANGELOG.md](CHANGELOG.md)). v3.0 bundled a full-screen click bridge that double-fired BCX's native clicks and has been **reverted in v3.1**
+- Current version: **v3.2.0** (see [CHANGELOG.md](CHANGELOG.md))
 - **Since v2.0 there is an in-game settings panel**: one card per rule, each switchable on its own, with parameter editing and hook status. Entry points: Preferences → Extensions, the floating button on the right edge, or `/bcxfix ui` in chat
-- The BC+ click issue is handled by a **separate** script, `bcplus-slot-click.user.js` (see section 9)
+- **Since v3.2 the script ships a narrow R134 information-sheet click forwarding** for BC+ (see section 9); it only owns BC+'s button cell and never touches BCX
 - **Since v2.1 the interface is bilingual**: the panel is English by default and the `🌐` button in the header toggles Chinese/English, remembered across sessions
 
 ## Install (one click)
@@ -389,7 +389,7 @@ The two bugs fixed in v1.2.2 both looked like "nothing happens and the console r
 
 ---
 
-## 9. BC+ not clickable on R134: `bcplus-slot-click.user.js` (not part of this script)
+## 9. BC+ not clickable on R134: narrow click forwarding (built in since v3.2)
 
 This is deliberately kept out of the supplement. v3.0.0 bundled it as a full-screen bridge and broke BCX.
 

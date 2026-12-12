@@ -2,7 +2,7 @@
  * BC+ 信息表按钮点击修复 —— 控制台版（v1.0.1）
  * ---------------------------------------------------------------------------
  * 用法：在游戏页面按 F12 → Console，把本文件内容整段粘进去回车。
- * 作用与 bcplus-slot-click.user.js 完全相同，但直接跑在页面上下文里，
+ * 作用与主包 bcx-supplement.user.js v3.2.0 内置的转发层完全相同，但直接跑在页面上下文里，
  * 不受油猴沙箱影响。刷新页面即失效（只是验证 + 应急用）。
  *
  * 判断方法：
@@ -18,7 +18,7 @@
 		return;
 	}
 
-	const VERSION = '1.0.3-console';
+	const VERSION = '3.2.0-console';
 	const SHEET_ID = 'information-sheet-screen';
 	const DEFAULT_REGION = { x: 1355, y: 685, w: 550, h: 205 };
 	let region = { ...DEFAULT_REGION };

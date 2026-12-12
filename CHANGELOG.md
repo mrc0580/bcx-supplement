@@ -2,30 +2,46 @@
 
 版本号规则：`主.次.修订`。修改后必须提升 `@version`，否则篡改猴不会拉取更新。
 
-## bcplus-slot-click v1.0.3（正式版）
+## v3.2.0
 
-真机验证通过：控制台版接管后 BC+ 图标点击正常打开。此前失败的唯一原因是油猴没把脚本注入页面上下文，不是坐标或逻辑问题。
+**BC+ 在 R134 上点了没反应 —— 修复并入主包。** 之前几版把它拆成独立的 `bcplus-slot-click.user.js` 1.0.x，版本线分叉了；现在合并回来，只保留 `主.次.修订` 一条线，装一个脚本就够。
 
-- `@inject-into page` + `unsafeWindow` 兜底，接口挂到 `unsafeWindow` / `window` / `document` 三处
-- 默认接管 `x = 1355~1905, y = 685~890`（BC+ 五个候选 x 槽 + 685/765/800 三行），避开 BCX 的 `x=1050 / 1235 / 1370 / 1815,y=305`
-- 只跳真输入控件；点画布本体不重复转发（BC 原生通路已在处理）
-- **新增转发后自检**：点击已送到 BC+ 但 700ms 后信息表仍未关闭 → 控制台提示"BC+ 准入判断挡下了"（手被绑 / 无对方 BC+ 数据权限 / 正处于 BCX 子界面），与坐标问题区分开
-- 判定表 16 用例全过；`docs/bcplus-console-test.js` 同步到 1.0.3-console
+### 问题
 
-## v3.1.0 · bcplus-slot-click.user.js v1.0.1
+R134 把 Information Sheet 从画布改写成 DOM：
 
-- 修复「控制台敲 `BCPlusSlotClick` 报未定义」：加 `@inject-into page` 强制页面上下文注入；API 同时挂到 `unsafeWindow` / `window` / `document` 三处
-- `InformationSheetClick`、`MainCanvas`、`MouseX/MouseY` 统一走页面上下文取值，避免油猴沙箱里读到的是隔离副本
-- `diag()` 新增 `pageContext` / `informationSheetClickVisible` / `mainCanvasVisible`，一眼看出是否被沙箱隔离
-- 新增控制台版 `docs/bcplus-console-test.js`（同一逻辑，页面上下文直跑，用于区分「没装」和「装了但被隔离」，刷新即失效）
-- 判定表 13 用例对两个版本各跑一遍，全过
+```js
+function InformationSheetClick() {}                                               // 空函数，没有调用点
+function InformationSheetUnload() { ElementRemove(InformationSheetIDs.screen); }   // 只撤 DOM，不切屏幕
+function InformationSheetExit()   { CommonSetScreen(...); }                        // 切屏幕是这一个
+```
 
-## bcplus-slot-click v1.0.2
+于是「画在画布上、用 `MouseIn()` 判命中」的插件全部看得见、点不动（BC+ 的图标就是这类）。
 
-- 默认接管范围放宽到 BC+ 可能出现的**全部**槽位：`x = 1355~1905`（候选五格 `1815/1700/1585/1470/1355` 全包）、`y = 685~890`（纵向三行 `685 / 765 / 800` 全包）。
-  原因：部分版本/环境下 BC+ 落在 `y=765` 或 `y=800` 那一行（它内部会把 BCX 的旧按钮行 765 改成 800），窄到 `y=685..775` 会漏掉。
-- 仍然避开 BCX 的已知点击列：`x=1050`（Rules 勾选框）、`x=1235`（自身勾选）、`x=1370`（最小权限）、`x=1815,y=305`（角色页按钮）。
-- 判定表扩到 16 个用例，两版各跑一遍全过。
+### 做法（窄区转发）
+
+- BC+ 的按钮格子来自它自己的 `gui.js buttonSlot()`：候选 `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`；BCX 占 1815（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。部分版本/环境还会用更低的 `y=765 / 800` 那一行。
+- 因此只接管 `x = 1355~1905, y = 685~890`（五个候选 x 槽 + 三行全包），并且要求：信息表 DOM 确实存在、点击目标不是画布本体、不是 `input/textarea/select/[contenteditable]`。
+- 补发时按 BC 的 `GamePointerMove` 原式换算坐标并写回 `MouseX / MouseY`，再调用页面上的 `InformationSheetClick()`，插件挂在上面的 hook 照常执行。
+- **BCX 的 `x=1050`（Rules 勾选框）、`x=1235`（自身勾选）、`x=1370`（最小权限）、`x=1815,y=305`（角色页按钮）一个事件都不碰。**
+
+### 为什么不能全屏转发（v3.0.0 的教训，写死在这里避免再犯）
+
+判断「信息表是否打开」必须看 DOM，**不能看屏幕名**。BCX 打开自家子界面时调用 `unloadInfoSheet()` → `InformationSheetUnload()`：DOM 撤掉、屏幕名仍是 `"InformationSheet"`、画布重新暴露，BC 原生通路
+
+```
+canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → InformationSheetClick
+```
+
+照常工作。此时再补发一次 `InformationSheetClick`，同一次点击就会被算两次：规则勾选框勾上又取消（表现为「无法启用 / 禁用」）、Authority 权限页开了又关（表现为「点不开」）。
+
+### 其他
+
+- 注入方式改为 `@inject-into page`，并用 `unsafeWindow` 兜底；诊断接口 `BCPlusSlotClick` 同时挂在 `unsafeWindow / window / document` 三处，沙箱环境下控制台也不会报「未定义」。
+- 转发后自检：点击已送到 BC+ 但 700ms 后信息表仍未关闭 → 控制台提示「BC+ 自己准入判断挡下了」（手被绑 / 无对方 BC+ 数据权限 / 正处于 BCX 子界面），与坐标问题区分开。
+- 诊断：`BCPlusSlotClick.log()` 最近 20 次点击、`.diag()` 环境、`.shift(dx,dy)` 平移、`.region({x,y,w,h})` 改范围、`.reset()` 复位。
+- 仓库里不再保留独立的 `bcplus-slot-click.user.js`（已删除）；应急排查用 `docs/bcplus-console-test.js`。
+- 判定表 9 用例在合并后的主包上重新跑过，全过。
 
 ## v3.1.0
 
@@ -35,9 +51,9 @@
   `canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → InformationSheetClick` 正常工作。
   而 v3.0.0 是按「屏幕名是 InformationSheet」判断的，同一次点击又补发了一次 `InformationSheetClick` ⇒ **一次点击被算两次**：规则勾选框勾上又取消（表现为「无法启用 / 禁用」），Authority 权限页开了又关（表现为「点不开」）。
 - **v3.1.0 的补充包**：删除 `bc-infosheet-canvas-bridge.user.js` 与内置转发层，逻辑回到 v2.2.0，只保留规则补充功能。已装 v3.0.0 的会被自动更新覆盖（版本号单调递增，不会出现降级卡住）。
-- **BC+ 的点击问题单独修**：新增独立脚本 [`bcplus-slot-click.user.js`](bcplus-slot-click.user.js)（v1.0.0），只接管 BC+ 那一个按钮格子 —— 见下一节。
+- **BC+ 的点击问题单独修**：当时新增了独立脚本 `bcplus-slot-click.user.js`（v1.0.0），只接管 BC+ 那一个按钮格子 —— **该文件已在 v3.2.0 合并进主包后删除**。
 
-## v3.1.0 · 附带：bcplus-slot-click.user.js v1.0.0
+## v3.1.0 · 附带（历史）：独立脚本 bcplus-slot-click.user.js v1.0.0
 
 - BC+ 的按钮格子由 `gui.js buttonSlot()` 决定：候选 `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`，BCX 占了 1815（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。
 - 补丁只在这一行（默认 `x=1355..1790, y=685..775`）转发点击，并且要求信息表 DOM 真的存在、目标不是画布本体、不是输入控件。
