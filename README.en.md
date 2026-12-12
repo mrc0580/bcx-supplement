@@ -7,10 +7,10 @@ Several rules in BCX (Bondage Club Extended) 1.1.22 hook functions that are no l
 - Main file: `bcx-supplement.user.js`
 - Compatibility: BC R128 and above (after the friend-list rework); **every hook target verified on both R133 and R134**
 - Works with BCX: 1.1.22 – **1.1.25**
-- Current version: **v3.0.0** (see [CHANGELOG.md](CHANGELOG.md))
+- Current version: **v3.1.0** (see [CHANGELOG.md](CHANGELOG.md)). v3.0 bundled a full-screen click bridge that double-fired BCX's native clicks and has been **reverted in v3.1**
 - **Since v2.0 there is an in-game settings panel**: one card per rule, each switchable on its own, with parameter editing and hook status. Entry points: Preferences → Extensions, the floating button on the right edge, or `/bcxfix ui` in chat
+- The BC+ click issue is handled by a **separate** script, `bcplus-slot-click.user.js` (see section 9)
 - **Since v2.1 the interface is bilingual**: the panel is English by default and the `🌐` button in the header toggles Chinese/English, remembered across sessions
-- **Since v3.0 the script ships the R134 information-sheet click bridge**: it fixes the BC+ icon and BCX's Rules checkboxes / Authority pages being visible but not clickable on R134 (see section 9)
 
 ## Install (one click)
 
@@ -389,50 +389,41 @@ The two bugs fixed in v1.2.2 both looked like "nothing happens and the console r
 
 ---
 
-## 9. R134 information-sheet click bridge (built in since v3.0)
+## 9. BC+ not clickable on R134: `bcplus-slot-click.user.js` (not part of this script)
 
-### The problem
+This is deliberately kept out of the supplement. v3.0.0 bundled it as a full-screen bridge and broke BCX.
 
-R134 rewrote the Information Sheet from canvas to DOM. `Screens/Character/InformationSheet/InformationSheet.js`:
-
-```js
-function InformationSheetClick() {}   // ← an empty function since R134, with no call sites at all
-```
-
-Every plugin that draws on the canvas and hit-tests with `MouseIn()` is therefore dead: the UI is still drawn (`.screen` has no background, so the canvas shows through) but the click chain is cut, and `MouseX / MouseY` stop updating as well.
-
-| Plugin | What it relies on |
-|---|---|
-| BC+ | `addHook("InformationSheetClick", … MouseIn(…buttonSlot()) …)`, slots `x = 1355~1815, y = 685` |
-| BCX Rules page | `DrawCheckbox(1050, Y, 64, 64)` → `MouseIn(1050, Y, 64, 64)` |
-| BCX Authority permissions | `MouseIn(1370, Y, 170, 64)`, `MouseIn(1235, Y, 64, 64)` |
-| BCX Authority roles | `MouseIn(1815, 305, 90, 90)` ("Configure the role-based BCX permissions") |
-
-### What the bridge does
-
-Capture-phase listeners for `pointermove` / `pointerdown` / `click`:
-
-1. converts screen coordinates back to canvas coordinates using BC's own formula (`(clientX - canvas.offsetLeft) * 2000 / canvas.clientWidth`, identical to `GamePointerMove`) and writes them into the global `MouseX / MouseY`;
-2. calls the global `InformationSheetClick(ev)`, so plugin hooks on that function run again;
-3. skips only real text-entry elements (`input / textarea / select / option / [contenteditable]`) — in R133 those were DOM elements floating above the canvas, so clicks never reached the canvas and plugins never expected them. Everything else is forwarded, including the `.screen-header` menu bar, `button`, `a` and `label` wrappers.
-
-### Why not skip more (two rounds of pain)
-
-| Version | Skip list | Result |
-|---|---|---|
-| v2.0.0 | `button, a, input, select, label, [role=menuitem]` | R134's `.information-sheet-body` (right half: skills / reputation / relationships) sits on top of the plugin canvas UI with `pointer-events: auto`, so rule checkboxes and permission buttons were swallowed — only "Add rule" on an empty cell worked |
-| v2.1.0 | inputs + `.screen-header` menu bar | BCX's authority button is drawn at `x = 1815~1905`, right under the menu bar → that button could never be clicked |
-| **v2.2.0 / v3.0.0** | inputs only | equivalent to R133, where the whole sheet was a single canvas click target |
-
-### Diagnostics
+### Why the conflict happens
 
 ```js
-BCInfoSheetBridge.diag()         // environment, coordinates, isVanillaStub
-BCInfoSheetBridge.log()          // last 20 clicks: target / reason / forwarded / canvas coords
-BCInfoSheetBridge.strict(true)   // temporarily restore the conservative skip list
+function InformationSheetClick() {}                                                 // empty, no call sites
+function InformationSheetUnload() { ElementRemove(InformationSheetIDs.screen); }     // DOM only
+function InformationSheetExit()   { CommonSetScreen(...); }                          // this one changes the screen
 ```
 
-### Only want the bridge, not the supplement?
+BCX opens its own subscreens via `unloadInfoSheet()` → `InformationSheetUnload()`: the DOM is removed but the **screen name stays `"InformationSheet"`**, the canvas becomes visible again and BC's native path works:
 
-The standalone script stays in the repo: <https://mrc0580.github.io/bcx-supplement/bc-infosheet-canvas-bridge.user.js> (v2.2.0, same logic). If both are installed, the later one sees `window.BCInfoSheetBridge` and skips, so clicks are never forwarded twice.
+```
+canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → InformationSheetClick
+```
+
+Forwarding one more `InformationSheetClick` on top of that counts every click twice: checkboxes toggle on then off, Authority pages open then close in the same frame.
+
+### What the narrow script does
+
+- BC+'s slot comes from `gui.js buttonSlot()`: candidates `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`; BCX owns 1815 (BC+ skips it), LSCG owns 1700, ABCL owns 1590. BC+ therefore always lives on the `y=685` row.
+- It forwards only inside `x=1355..1790, y=685..775`, and only when the sheet DOM actually exists, the target is not the canvas itself and not an `input/textarea/select/[contenteditable]`.
+- Everything else is untouched: BCX Rules checkboxes (`x=1050`), Authority (`x=1370` / `x=1815,y=305`), LSCG / ECHS icons.
+
+### Debugging
+
+```js
+BCPlusSlotClick.diag()         // environment, region, shift, MouseX/MouseY
+BCPlusSlotClick.log()          // last 20 clicks: target / reason / forwarded / canvas coords
+BCPlusSlotClick.shift(6, 0)    // shift forwarded coordinates right by 6px
+BCPlusSlotClick.region({ x: 1355, y: 685, w: 435, h: 90 })
+BCPlusSlotClick.reset()
+```
+
+`reason` values: `bcplus-slot` (forwarded), `outside-bcplus-slot`, `canvas-native`, `sheet-closed`, `native-input`.
 

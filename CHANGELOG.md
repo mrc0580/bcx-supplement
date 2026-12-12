@@ -2,22 +2,23 @@
 
 版本号规则：`主.次.修订`。修改后必须提升 `@version`，否则篡改猴不会拉取更新。
 
-## v3.0.0
+## v3.1.0
 
-**内置 R134 信息表画布点击转发层**。原独立脚本 `bc-infosheet-canvas-bridge`（v2.2.0）并入本包，装一个脚本就能同时拿到「规则补充」和「R134 点击修复」。
+**回退 v3.0.0 的全屏点击转发层。** 我上一版判断错了范围：BCX 在 R134 上本来就不需要它。
 
-- **根因**：R134 把 Information Sheet 从画布改写成 DOM，`Screens/Character/InformationSheet/InformationSheet.js` 里 `function InformationSheetClick() {}` 成了空函数，而且**没有任何调用点**；DOM 屏幕上 `MouseX / MouseY` 也不再更新。所有「画在画布上 + 用 `MouseIn()` 判命中」的插件因此全部失效——图标/界面看得见，点了没反应：
-  - BC+：`addHook("InformationSheetClick", … MouseIn(…buttonSlot()) …)`；
-  - BCX 自己的子界面：`hookFunction("InformationSheetClick", … subscreen.Click())`，`rules.ts` 的 `DrawCheckbox(1050, Y, 64, 64)`、`authority_permissions.ts` 的 `MouseIn(1370, Y, 170, 64)`、`authority_roles.ts` 的 `MouseIn(1815, 305, 90, 90)` 全部命中不了。
-- **修复**：捕获阶段监听 `pointermove` / `pointerdown` / `click`，把屏幕坐标按 BC 自己的公式（`(clientX - canvas.offsetLeft) * 2000 / clientWidth`，即 `GamePointerMove` 逐字一致）换算回 2000×1000 画布坐标，写回全局 `MouseX / MouseY`（插件画 hover 也要用），再调用全局 `InformationSheetClick(ev)`，插件挂在这个函数上的 hook 照常执行。
-- **只跳过「真需要原生输入的元素」**（`input / textarea / select / option / [contenteditable]`）。这条是踩过两次坑才定下来的：
-  - v2.0.0 的名单太宽（`button, a, input, select, label, [role=menuitem]`），R134 的 `.information-sheet-body` 正好铺在插件画布 UI 上面（`pointer-events: auto`），规则勾选框、Authority 权限按钮被整片吃掉，只有落在空白格子上的「Add rule」能点；
-  - v2.1.0 只放宽了 body，仍跳过 `.screen-header` 菜单栏 —— 而 BCX 的 authority 权限按钮画在 `x = 1815..1905`，正好压在菜单栏上，于是这个按钮永远点不开。
-  现在除输入框外一律转发，等价于 R133「整块画布只有一个点击目标」。
-- **合成 click 兜底**：`detail === 0` 或 `clientX/Y` 都是 0（`label` 激活、脚本 `.click()`）时回退到最近一次真实指针位置，避免把 `MouseX / MouseY` 写成 0 打空。
-- **诊断**：控制台 `BCInfoSheetBridge.log()` 打印最近 20 次点击（`target / reason / forwarded / canvas 坐标`），`BCInfoSheetBridge.diag()` 打印环境；`BCInfoSheetBridge.strict(true)` 可临时恢复保守跳过（点插件 UI 时若同时触发游戏控件可用）。
-- **独立脚本保留**：`bc-infosheet-canvas-bridge.user.js`（v2.2.0）仍在仓库里，给不想装补充包的人单独用；两者同时安装时，后加载的一方检测到 `window.BCInfoSheetBridge` 已存在会跳过，不会重复转发。
-- **验证**：最小 DOM 桩跑转发判定表 10 个用例全过（1600×800 视口，坐标 ×1.25）：body 空白 div / 技能行 div / 关系行 `button` / 关系行 `a` / 菜单栏按钮 / `x=1815,y=305` 权限按钮 / 画布本体 / 合成 click 均转发；BCX 文本框、信息表之外的元素不转发。
+- **v3.0.0 为什么把 BCX 打挂**：BC R134 里 `InformationSheetUnload()` 只做 `ElementRemove(InformationSheetIDs.screen)`（撤 DOM），**不切屏幕**；切屏幕的是 `InformationSheetExit()`。BCX 打开自己的子界面时调的正是 `unloadInfoSheet()` → `InformationSheetUnload()`，于是 DOM 撤掉了、屏幕名却还是 `"InformationSheet"`，画布重新暴露，BC 原生通路
+  `canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → InformationSheetClick` 正常工作。
+  而 v3.0.0 是按「屏幕名是 InformationSheet」判断的，同一次点击又补发了一次 `InformationSheetClick` ⇒ **一次点击被算两次**：规则勾选框勾上又取消（表现为「无法启用 / 禁用」），Authority 权限页开了又关（表现为「点不开」）。
+- **v3.1.0 的补充包**：删除 `bc-infosheet-canvas-bridge.user.js` 与内置转发层，逻辑回到 v2.2.0，只保留规则补充功能。已装 v3.0.0 的会被自动更新覆盖（版本号单调递增，不会出现降级卡住）。
+- **BC+ 的点击问题单独修**：新增独立脚本 [`bcplus-slot-click.user.js`](bcplus-slot-click.user.js)（v1.0.0），只接管 BC+ 那一个按钮格子 —— 见下一节。
+
+## v3.1.0 · 附带：bcplus-slot-click.user.js v1.0.0
+
+- BC+ 的按钮格子由 `gui.js buttonSlot()` 决定：候选 `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`，BCX 占了 1815（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。
+- 补丁只在这一行（默认 `x=1355..1790, y=685..775`）转发点击，并且要求信息表 DOM 真的存在、目标不是画布本体、不是输入控件。
+- 其他区域（含 BCX 的 Rules 勾选框 `x=1050`、Authority `x=1370` / `x=1815,y=305`）**一个事件都不碰**，所以 BCX / LSCG / ECHS 保持原样。
+- 坐标仍是 BC 的 `GamePointerMove` 原式；`BCPlusSlotClick.shift(dx, dy)` 可整体平移，`region()` 可改范围，`log()` / `diag()` 排错。
+- 判定表 13 个用例全过（含 BCX 四个界面坐标、画布本体、输入框、区域边界、平移、信息表关闭态、悬停同步）。
 
 ## v2.2.0
 
