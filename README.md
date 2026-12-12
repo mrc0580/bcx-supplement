@@ -420,7 +420,7 @@ canvas click → GameClick → CommonClick → CurrentScreenFunctions.Click → 
 `bcplus-slot-click.user.js`（独立脚本，v1.0.0）只接管 BC+ 那一个按钮格子：
 
 - BC+ 的格子来自 `gui.js buttonSlot()`：候选 `[1815, 1700, 1585, 1470, 1355] × (y=685, 90×90)`；BCX 占 1815（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。所以 BC+ 一定落在 `y=685` 这一行；
-- 默认转发区域 `x=1355..1790, y=685..775`，**并且**要求信息表 DOM 真的存在、点击目标不是画布本体、不是 `input/textarea/select/[contenteditable]`；
+- 默认转发区域 `x=1355..1905, y=685..890`（BC+ 的五个候选 x 槽全包，纵向 685/765/800 三行全包），**并且**要求信息表 DOM 真的存在、点击目标不是画布本体、不是 `input/textarea/select/[contenteditable]`；
 - 其余区域一个事件都不碰 —— BCX 的 Rules 勾选框 `x=1050`、Authority `x=1370` / `x=1815,y=305`、LSCG / ECHS 的图标全部原样。
 
 ### 排错
@@ -439,7 +439,7 @@ BCPlusSlotClick.version        // "1.0.0"
 BCPlusSlotClick.diag()         // 环境、区域、偏移、MouseX/MouseY
 BCPlusSlotClick.log()          // 最近 20 次点击：target / reason / forwarded / canvas 坐标
 BCPlusSlotClick.shift(6, 0)    // 转发坐标整体向右平移 6px（你觉得点偏了就调这个）
-BCPlusSlotClick.region({ x: 1355, y: 685, w: 435, h: 90 })   // 改接管范围
+BCPlusSlotClick.region({ x: 1355, y: 685, w: 550, h: 205 })  // 改接管范围
 BCPlusSlotClick.reset()        // 恢复默认
 ```
 

@@ -18,9 +18,9 @@
 		return;
 	}
 
-	const VERSION = '1.0.1-console';
+	const VERSION = '1.0.2-console';
 	const SHEET_ID = 'information-sheet-screen';
-	const DEFAULT_REGION = { x: 1355, y: 685, w: 435, h: 90 };
+	const DEFAULT_REGION = { x: 1355, y: 685, w: 550, h: 205 };
 	let region = { ...DEFAULT_REGION };
 	let shift = { x: 0, y: 0 };
 	let forwarded = 0;

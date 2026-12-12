@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BC+ 信息表按钮点击修复 (R134)
 // @namespace    bcx-supplement.local
-// @version      1.0.1
+// @version      1.0.2
 // @description  只修复 BC+ 在 BC R134 信息表上「图标可见、点了没反应」：R134 把 Information Sheet 改成 DOM 后 InformationSheetClick() 成了空函数。本脚本只在 BC+ 自己那个 90×90 的按钮格子里把点击转发回画布坐标，其他区域一律不碰，因此不会重复触发 BCX / LSCG / ECHS 的点击。
 // @author       mrc0580
 // @match        https://www.bondageprojects.elementfx.com/*
@@ -42,7 +42,10 @@
  * BC+ 的格子（源码 gui.js buttonSlot()）：
  *   候选 [1815, 1700, 1585, 1470, 1355] × (y = 685, 90×90)
  *   BCX 装了就是 1815 被占（BC+ 主动让开），LSCG「Littlish Club」占 1700、ABCL 占 1590。
- *   所以 BC+ 一定落在 y=685 这一行的某格里，默认覆盖 1355~1790 这四格。
+ *   但有些版本 / 有些环境下 BC+ 用的是更低的 y=765 或 y=800 那一行（它内部会把
+ *   BCX 的旧按钮行 765 改成 800），所以默认接管整条右下角：
+ *     x = 1355~1905（五格全包）、y = 685~890（三行全包）。
+ *   这个范围刻意避开 BCX 的规则勾选框列 x=1050 / 1235 / 1370 之外的一切已知位置。
  */
 
 (function () {
@@ -59,7 +62,7 @@
 		return;
 	}
 
-	const VERSION = '1.0.1';
+	const VERSION = '1.0.2';
 	const TAG = '[BC+ Slot Click]';
 	const SHEET_ID = 'information-sheet-screen';
 
@@ -77,7 +80,7 @@
 	};
 
 	/** BC+ 按钮所在的那一行（画布坐标，2000×1000） */
-	const DEFAULT_REGION = { x: 1355, y: 685, w: 435, h: 90 };
+	const DEFAULT_REGION = { x: 1355, y: 685, w: 550, h: 205 };
 
 	let region = { ...DEFAULT_REGION };
 	/** 出问题时可以把转发坐标整体平移几个像素（BCPlusSlotClick.shift(4, 0)） */
