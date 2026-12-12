@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BC+ 信息表按钮点击修复 (R134)
 // @namespace    bcx-supplement.local
-// @version      1.0.2
+// @version      1.0.3
 // @description  只修复 BC+ 在 BC R134 信息表上「图标可见、点了没反应」：R134 把 Information Sheet 改成 DOM 后 InformationSheetClick() 成了空函数。本脚本只在 BC+ 自己那个 90×90 的按钮格子里把点击转发回画布坐标，其他区域一律不碰，因此不会重复触发 BCX / LSCG / ECHS 的点击。
 // @author       mrc0580
 // @match        https://www.bondageprojects.elementfx.com/*
@@ -62,7 +62,7 @@
 		return;
 	}
 
-	const VERSION = '1.0.2';
+	const VERSION = '1.0.3';
 	const TAG = '[BC+ Slot Click]';
 	const SHEET_ID = 'information-sheet-screen';
 
@@ -177,6 +177,21 @@
 		}
 	}
 
+	/**
+	 * 转发后自检：BC+ 正常接管时会调用 InformationSheetExit()，信息表 DOM 随即消失。
+	 * 700ms 后 DOM 还在，说明点击送到了 BC+ 但被它自己的准入判断挡下
+	 * （手被绑 / 无对方 BC+ 数据权限 / 正处于 BCX 子界面），不再是坐标问题。
+	 */
+	let hints = 0;
+	function verifyForwarded() {
+		if (hints >= 3) return;
+		setTimeout(() => {
+			if (!sheetOpen()) return;
+			hints++;
+			console.info(`${TAG} 点击已送到 BC+，但信息表没关 —— BC+ 自己的准入判断挡下了（手被绑 / 无对方 BC+ 数据权限 / 正处于 BCX 子界面），不是坐标问题。第 ${hints}/3 次提醒`);
+		}, 700);
+	}
+
 	function record(entry) {
 		clicks.push(entry);
 		if (clicks.length > 20) clicks.shift();
@@ -213,7 +228,8 @@
 		if (state.ok) {
 			entry.synthetic = state.synthetic ? 'yes' : '';
 			entry.forwarded = forward(state);
-			if (!entry.forwarded) skipped++;
+			if (entry.forwarded) verifyForwarded();
+			else skipped++;
 		}
 		record(entry);
 	}

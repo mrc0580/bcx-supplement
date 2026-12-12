@@ -2,6 +2,16 @@
 
 版本号规则：`主.次.修订`。修改后必须提升 `@version`，否则篡改猴不会拉取更新。
 
+## bcplus-slot-click v1.0.3（正式版）
+
+真机验证通过：控制台版接管后 BC+ 图标点击正常打开。此前失败的唯一原因是油猴没把脚本注入页面上下文，不是坐标或逻辑问题。
+
+- `@inject-into page` + `unsafeWindow` 兜底，接口挂到 `unsafeWindow` / `window` / `document` 三处
+- 默认接管 `x = 1355~1905, y = 685~890`（BC+ 五个候选 x 槽 + 685/765/800 三行），避开 BCX 的 `x=1050 / 1235 / 1370 / 1815,y=305`
+- 只跳真输入控件；点画布本体不重复转发（BC 原生通路已在处理）
+- **新增转发后自检**：点击已送到 BC+ 但 700ms 后信息表仍未关闭 → 控制台提示"BC+ 准入判断挡下了"（手被绑 / 无对方 BC+ 数据权限 / 正处于 BCX 子界面），与坐标问题区分开
+- 判定表 16 用例全过；`docs/bcplus-console-test.js` 同步到 1.0.3-console
+
 ## v3.1.0 · bcplus-slot-click.user.js v1.0.1
 
 - 修复「控制台敲 `BCPlusSlotClick` 报未定义」：加 `@inject-into page` 强制页面上下文注入；API 同时挂到 `unsafeWindow` / `window` / `document` 三处

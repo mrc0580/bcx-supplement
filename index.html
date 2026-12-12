@@ -74,7 +74,7 @@
     <ul>
       <li>v3.0 内置的全屏点击转发会与 BCX 原生点击<b>重复触发</b>（勾选框勾上又取消、权限页开了又关），已移除</li>
       <li>本包逻辑回到 v2.2.0，只负责规则补充，不再碰画布点击</li>
-      <li>BC+ 改用独立脚本 <a href="./bcplus-slot-click.user.js">bcplus-slot-click.user.js</a>：只接管 BC+ 那个按钮格子（y=685 那一行），其他区域一个事件都不碰</li>
+      <li>BC+ 改用独立脚本 <a href="./bcplus-slot-click.user.js">bcplus-slot-click.user.js</a> 1.0.3：只接管 BC+ 的按钮格子（x 1355~1905, y 685~890），其他区域一个事件都不碰 —— 已真机验证可正常打开</li>
       <li>排错：<code>BCPlusSlotClick.log()</code> / <code>.diag()</code> / <code>.shift(dx, dy)</code></li>
       <li>控制台提示「BCPlusSlotClick is not defined」？先用 <a href="./docs/bcplus-console-test.js">docs/bcplus-console-test.js</a> 整段粘进 Console 定位</li>
     </ul>

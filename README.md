@@ -435,7 +435,7 @@ v1.0.1 起 API 同时挂在 `window` 和 `document` 上，沙箱环境下控制�
 
 
 ```js
-BCPlusSlotClick.version        // "1.0.0"
+BCPlusSlotClick.version        // "1.0.3"
 BCPlusSlotClick.diag()         // 环境、区域、偏移、MouseX/MouseY
 BCPlusSlotClick.log()          // 最近 20 次点击：target / reason / forwarded / canvas 坐标
 BCPlusSlotClick.shift(6, 0)    // 转发坐标整体向右平移 6px（你觉得点偏了就调这个）
