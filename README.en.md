@@ -7,9 +7,10 @@ Several rules in BCX (Bondage Club Extended) 1.1.22 hook functions that are no l
 - Main file: `bcx-supplement.user.js`
 - Compatibility: BC R128 and above (after the friend-list rework); **every hook target verified on both R133 and R134**
 - Works with BCX: 1.1.22 – **1.1.25**
-- Current version: **v2.2.0** (see [CHANGELOG.md](CHANGELOG.md))
+- Current version: **v3.0.0** (see [CHANGELOG.md](CHANGELOG.md))
 - **Since v2.0 there is an in-game settings panel**: one card per rule, each switchable on its own, with parameter editing and hook status. Entry points: Preferences → Extensions, the floating button on the right edge, or `/bcxfix ui` in chat
 - **Since v2.1 the interface is bilingual**: the panel is English by default and the `🌐` button in the header toggles Chinese/English, remembered across sessions
+- **Since v3.0 the script ships the R134 information-sheet click bridge**: it fixes the BC+ icon and BCX's Rules checkboxes / Authority pages being visible but not clickable on R134 (see section 9)
 
 ## Install (one click)
 
@@ -385,3 +386,53 @@ The two bugs fixed in v1.2.2 both looked like "nothing happens and the console r
 |---|---|---|
 | Cross-family items were not detected | `InventoryGet` additionally requires `Group.Family === Player.AssetFamily` (`Inventory.js:681`), so neutral/cross-family headwear was treated as "nothing equipped" | The check now tries the official API first and then falls back to scanning `Player.Appearance` directly, without comparing families |
 | The script crashed when the SDK was already present | `waitForSdk()` used to be called early in the file; when `bcModSdk` already existed `boot()` ran synchronously while `let` state further down was still in its TDZ, so the first hook invocation threw `ReferenceError` and the whole script failed to load | `waitForSdk()` moved to the end of the file, so all state is initialized before booting |
+
+---
+
+## 9. R134 information-sheet click bridge (built in since v3.0)
+
+### The problem
+
+R134 rewrote the Information Sheet from canvas to DOM. `Screens/Character/InformationSheet/InformationSheet.js`:
+
+```js
+function InformationSheetClick() {}   // ← an empty function since R134, with no call sites at all
+```
+
+Every plugin that draws on the canvas and hit-tests with `MouseIn()` is therefore dead: the UI is still drawn (`.screen` has no background, so the canvas shows through) but the click chain is cut, and `MouseX / MouseY` stop updating as well.
+
+| Plugin | What it relies on |
+|---|---|
+| BC+ | `addHook("InformationSheetClick", … MouseIn(…buttonSlot()) …)`, slots `x = 1355~1815, y = 685` |
+| BCX Rules page | `DrawCheckbox(1050, Y, 64, 64)` → `MouseIn(1050, Y, 64, 64)` |
+| BCX Authority permissions | `MouseIn(1370, Y, 170, 64)`, `MouseIn(1235, Y, 64, 64)` |
+| BCX Authority roles | `MouseIn(1815, 305, 90, 90)` ("Configure the role-based BCX permissions") |
+
+### What the bridge does
+
+Capture-phase listeners for `pointermove` / `pointerdown` / `click`:
+
+1. converts screen coordinates back to canvas coordinates using BC's own formula (`(clientX - canvas.offsetLeft) * 2000 / canvas.clientWidth`, identical to `GamePointerMove`) and writes them into the global `MouseX / MouseY`;
+2. calls the global `InformationSheetClick(ev)`, so plugin hooks on that function run again;
+3. skips only real text-entry elements (`input / textarea / select / option / [contenteditable]`) — in R133 those were DOM elements floating above the canvas, so clicks never reached the canvas and plugins never expected them. Everything else is forwarded, including the `.screen-header` menu bar, `button`, `a` and `label` wrappers.
+
+### Why not skip more (two rounds of pain)
+
+| Version | Skip list | Result |
+|---|---|---|
+| v2.0.0 | `button, a, input, select, label, [role=menuitem]` | R134's `.information-sheet-body` (right half: skills / reputation / relationships) sits on top of the plugin canvas UI with `pointer-events: auto`, so rule checkboxes and permission buttons were swallowed — only "Add rule" on an empty cell worked |
+| v2.1.0 | inputs + `.screen-header` menu bar | BCX's authority button is drawn at `x = 1815~1905`, right under the menu bar → that button could never be clicked |
+| **v2.2.0 / v3.0.0** | inputs only | equivalent to R133, where the whole sheet was a single canvas click target |
+
+### Diagnostics
+
+```js
+BCInfoSheetBridge.diag()         // environment, coordinates, isVanillaStub
+BCInfoSheetBridge.log()          // last 20 clicks: target / reason / forwarded / canvas coords
+BCInfoSheetBridge.strict(true)   // temporarily restore the conservative skip list
+```
+
+### Only want the bridge, not the supplement?
+
+The standalone script stays in the repo: <https://mrc0580.github.io/bcx-supplement/bc-infosheet-canvas-bridge.user.js> (v2.2.0, same logic). If both are installed, the later one sees `window.BCInfoSheetBridge` and skips, so clicks are never forwarded twice.
+

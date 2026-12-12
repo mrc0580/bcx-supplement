@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BC · BCX 失效规则补充包 (R133 / R134)
 // @namespace    bcx-supplement.local
-// @version      2.2.0
-// @description  补回 BCX (Bondage Club Extended) 在 BC R133 / R134 上已失效的规则：失明时隐藏在线好友、部分听力/听力白名单、关系控制、束缚时限制管理员权限；另附自定义规则「头部栏有物品时禁止发送表情消息」。v2.0 起提供可视化设置面板，每条规则可单独开关；v2.1 起界面中英双语，默认英文，面板右上角可切换；v2.2 起适配 BC R134 与 BCX 1.1.25
+// @version      3.0.0
+// @description  补回 BCX (Bondage Club Extended) 在 BC R133 / R134 上已失效的规则：失明时隐藏在线好友、部分听力/听力白名单、关系控制、束缚时限制管理员权限；另附自定义规则「头部栏有物品时禁止发送表情消息」。v2.0 起提供可视化设置面板，每条规则可单独开关；v2.1 起界面中英双语，默认英文，面板右上角可切换；v2.2 起适配 BC R134 与 BCX 1.1.25；v3.0 起内置 R134 信息表画布点击转发层，修复 BC+ 图标、BCX 的 Rules 勾选框与 Authority 权限页在 R134 上点不动
 // @author       mrc0580
 // @match        https://www.bondageprojects.elementfx.com/*
 // @match        https://bondageprojects.elementfx.com/*
@@ -45,7 +45,7 @@
 
 	const TAG = "[BCX-Supplement]";
 	const CFG_KEY = "bcx-supplement.config.v1";
-	const MOD_VERSION = "2.2.0";
+	const MOD_VERSION = "3.0.0";
 	/** 当前适配的游戏版本，只用于界面显示与自检文案 */
 	const BC_VERSION = "R134";
 
@@ -556,7 +556,7 @@
 				name: "BCXSupplement",
 				fullName: "BCX 失效规则补充包",
 				version: MOD_VERSION,
-				repository: "local",
+				repository: "https://github.com/mrc0580/bcx-supplement",
 			});
 		} catch (err) {
 			console.warn(`${TAG} registerMod 失败：`, err);
@@ -2195,6 +2195,224 @@
 		registerPreferenceEntry();
 	}
 
+
+	// ==================================================================
+	// R134 信息表画布点击转发层（v3.0 起内置，原 bc-infosheet-canvas-bridge）
+	// ------------------------------------------------------------------
+	// R134 把 Information Sheet 从画布改写成 DOM：
+	//   Screens/Character/InformationSheet/InformationSheet.js
+	//     function InformationSheetClick() {}   ← 空函数，且没有任何调用点
+	// 于是所有「画在画布上 + 用 MouseIn() 判命中」的插件全部瞎掉：
+	//   BC+   addHook("InformationSheetClick", … MouseIn(…buttonSlot()) …)
+	//   BCX   hookFunction("InformationSheetClick", …subscreen.Click())
+	//         rules.ts                DrawCheckbox(1050, Y, 64, 64) → MouseIn(1050, Y, 64, 64)
+	//         authority_permissions.ts                          → MouseIn(1370, Y, 170, 64)
+	//         authority_roles.ts                                → MouseIn(1815, 305, 90, 90)
+	// 这里只补「坐标 + 点击」这一环：信息表打开时把屏幕坐标换算回 2000x1000 画布坐标，
+	// 写回全局 MouseX/MouseY（插件画 hover 也要用），再调用全局 InformationSheetClick(ev)。
+	//
+	// 只跳过「真需要原生输入的元素」：R133 时代它们本来就是浮在画布上的 DOM，点击到不了画布，
+	// 插件也从没指望收到这类点击。其余一律转发（含 .screen-header 菜单栏、按钮、链接、
+	// label 包装的格子），与 R133「整块画布只有一个点击目标」等价。
+	// —— 把菜单栏也跳过是 v2.1 的错误做法：BCX 的 authority 权限按钮画在 x=1815..1905，
+	//    正好压在 BC 的信息表菜单栏上，于是被整片吃掉，怎么点都打不开。
+	// ==================================================================
+	const BRIDGE_NATIVE_INPUT = 'input, textarea, select, option, [contenteditable=""], [contenteditable="true"]';
+	const BRIDGE_STRICT_SKIP = 'button, a, input, select, textarea, label, [role="menuitem"], [contenteditable="true"]';
+	const BRIDGE_STUB_RE = /^\s*function\s+InformationSheetClick\s*\(\s*\)\s*\{\s*\}\s*$/;
+
+	function installInfoSheetBridge() {
+		if (window.BCInfoSheetBridge) {
+			console.log(`${TAG} 信息表点击转发层已存在（v${window.BCInfoSheetBridge.version}），跳过内置安装`);
+			return false;
+		}
+
+		let forwarded = 0;
+		let strict = false;
+		/** 最近一次真实指针位置，用来兜底合成 click 的 (0,0) 坐标 */
+		let lastPointer = { x: 0, y: 0, valid: false };
+		const clicks = [];
+
+		function screenName() {
+			try {
+				if (typeof CommonGetScreen === "function") {
+					const sc = CommonGetScreen();
+					if (Array.isArray(sc)) return sc[sc.length - 1] || "";
+					return sc || "";
+				}
+				if (typeof CurrentScreen !== "undefined") return CurrentScreen || "";
+			} catch (e) { /* noop */ }
+			return "";
+		}
+
+		const onInformationSheet = () => screenName() === "InformationSheet";
+
+		function canvasEl() {
+			try {
+				if (typeof MainCanvas !== "undefined" && MainCanvas && MainCanvas.canvas) return MainCanvas.canvas;
+			} catch (e) { /* noop */ }
+			return document.getElementById("MainCanvas");
+		}
+
+		/** 与 BC 的 GamePointerMove 逐字一致：offsetLeft/offsetTop + clientWidth/Height */
+		function toCanvasCoords(clientX, clientY) {
+			const cv = canvasEl();
+			if (!cv) return null;
+			const w = cv.clientWidth || cv.width;
+			const h = cv.clientHeight || cv.height;
+			if (!w || !h) return null;
+			let left = cv.offsetLeft;
+			let top = cv.offsetTop;
+			const op = cv.offsetParent;
+			if (op && op !== document.body && op !== document.documentElement) {
+				const r = cv.getBoundingClientRect();
+				left = r.left;
+				top = r.top;
+			}
+			if (typeof left !== "number" || Number.isNaN(left)) left = 0;
+			if (typeof top !== "number" || Number.isNaN(top)) top = 0;
+			return {
+				x: Math.round((clientX - left) * 2000 / w),
+				y: Math.round((clientY - top) * 1000 / h),
+			};
+		}
+
+		function setMouse(x, y) {
+			try { window.MouseX = x; } catch (e) { /* noop */ }
+			try { window.MouseY = y; } catch (e) { /* noop */ }
+		}
+
+		function check(ev) {
+			if (!ev.isTrusted) return { ok: false, reason: "untrusted" };
+			if (ev.button !== undefined && ev.button !== 0) return { ok: false, reason: "not-left" };
+			if (!onInformationSheet()) return { ok: false, reason: "not-info-sheet" };
+			const target = ev.target;
+			if (!(target instanceof Element)) return { ok: false, reason: "target-not-element" };
+			const cv = canvasEl();
+			if (target === cv) return { ok: true, reason: "canvas" };
+			if (!target.closest("#information-sheet-screen")) return { ok: false, reason: "outside-screen" };
+			if (target.closest(BRIDGE_NATIVE_INPUT)) return { ok: false, reason: "native-input" };
+			if (strict && target.closest(BRIDGE_STRICT_SKIP)) return { ok: false, reason: "strict-skip" };
+			return { ok: true, reason: "dom-overlay" };
+		}
+
+		function record(entry) {
+			clicks.push(entry);
+			if (clicks.length > 20) clicks.shift();
+		}
+
+		function clickPoint(ev) {
+			const zero = ev.clientX === 0 && ev.clientY === 0;
+			if ((ev.detail === 0 || zero) && lastPointer.valid) return { x: lastPointer.x, y: lastPointer.y, synthetic: true };
+			return { x: ev.clientX, y: ev.clientY, synthetic: false };
+		}
+
+		function forward(ev) {
+			let handler = null;
+			try { handler = typeof InformationSheetClick === "function" ? InformationSheetClick : null; } catch (e) { handler = null; }
+			if (!handler) return false;
+			const pt = clickPoint(ev);
+			const c = toCanvasCoords(pt.x, pt.y);
+			if (!c) return false;
+			setMouse(c.x, c.y);
+			try {
+				handler(ev);
+				forwarded++;
+				return true;
+			} catch (e) {
+				console.warn(`${TAG} 调用 InformationSheetClick 失败`, e);
+				return false;
+			}
+		}
+
+		function rememberPointer(ev) {
+			if (typeof ev.clientX !== "number" || typeof ev.clientY !== "number") return;
+			if (ev.clientX === 0 && ev.clientY === 0) return;
+			lastPointer = { x: ev.clientX, y: ev.clientY, valid: true };
+		}
+
+		function onPointerMove(ev) {
+			rememberPointer(ev);
+			if (!onInformationSheet()) return;
+			const c = toCanvasCoords(ev.clientX, ev.clientY);
+			if (c) setMouse(c.x, c.y);
+		}
+
+		function onPointerDown(ev) {
+			rememberPointer(ev);
+		}
+
+		function onClick(ev) {
+			rememberPointer(ev);
+			const state = check(ev);
+			const target = ev.target instanceof Element ? ev.target : null;
+			const entry = {
+				time: Date.now(),
+				target: target
+					? `${target.tagName.toLowerCase()}${target.id ? "#" + target.id : ""}${target.classList.length ? "." + [...target.classList].slice(0, 3).join(".") : ""}`
+					: String(ev.target),
+				reason: state.reason,
+				forwarded: false,
+				detail: ev.detail,
+			};
+			if (state.ok) {
+				const pt = clickPoint(ev);
+				const c = toCanvasCoords(pt.x, pt.y);
+				entry.canvas = c ? [c.x, c.y] : null;
+				entry.synthetic = pt.synthetic;
+				entry.forwarded = forward(ev);
+			}
+			record(entry);
+		}
+
+		document.addEventListener("pointermove", onPointerMove, true);
+		document.addEventListener("pointerdown", onPointerDown, true);
+		document.addEventListener("click", onClick, true);
+
+		window.BCInfoSheetBridge = {
+			version: MOD_VERSION,
+			forwarded: () => forwarded,
+			strict(v) {
+				strict = v !== false;
+				console.log(`${TAG} 信息表点击转发 strict = ${strict}`);
+				return strict;
+			},
+			log() {
+				console.table(clicks.map((c) => ({
+					target: c.target,
+					reason: c.reason,
+					forwarded: c.forwarded,
+					canvas: c.canvas ? c.canvas.join(",") : "",
+					synthetic: c.synthetic ? "yes" : "",
+					detail: c.detail,
+				})));
+				return clicks.slice();
+			},
+			diag() {
+				const cv = canvasEl();
+				let src = "undefined";
+				try { if (typeof InformationSheetClick === "function") src = Function.prototype.toString.call(InformationSheetClick).slice(0, 160); } catch (e) { src = "err"; }
+				const out = {
+					version: MOD_VERSION,
+					strict,
+					screen: screenName(),
+					canvas: cv ? { offset: [cv.offsetLeft, cv.offsetTop], client: [cv.clientWidth, cv.clientHeight] } : null,
+					MouseX: typeof MouseX === "undefined" ? "undefined" : MouseX,
+					MouseY: typeof MouseY === "undefined" ? "undefined" : MouseY,
+					informationSheetClick: src,
+					isVanillaStub: BRIDGE_STUB_RE.test(src),
+					forwarded,
+				};
+				console.log(TAG, out);
+				return out;
+			},
+		};
+
+		console.log(`${TAG} 信息表点击转发层已安装（R134 画布点击 → InformationSheetClick）`);
+		return true;
+	}
+
 	// 所有函数与状态都已就绪，最后再启动（顺序不要调换，理由见 waitForSdk 上方注释）
+	installInfoSheetBridge();
 	waitForSdk();
 })();

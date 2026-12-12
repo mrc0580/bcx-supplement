@@ -7,9 +7,10 @@ BCX（Bondage Club Extended）1.1.22 里有几条规则挂的 hook 在 BC R133 �
 - 主文件：`bcx-supplement.user.js`
 - 适用：BC R128 及以上（好友列表改版之后）；**R133 与 R134 都逐个 hook 目标核对过**
 - 配套 BCX：1.1.22 ~ **1.1.25**
-- 当前版本：**v2.2.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
+- 当前版本：**v3.0.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
 - **v2.0 起自带设置面板**：每条规则一张卡片，可单独开关，带参数编辑与 hook 状态提示。入口在「偏好设置 → 扩展」、屏幕右侧悬浮按钮，或聊天框 `/bcxfix ui`
 - **v2.1 起界面中英双语**：面板默认英文，右上角 `🌐` 按钮一键切换中文/英文，选择会记住
+- **v3.0 起内置 R134 信息表画布点击转发层**：修掉 BC+ 图标、BCX 的 Rules 勾选框 / Authority 权限页在 R134 上「看得见、点不动」的问题（详见第九节）
 
 ## 安装（一键）
 
@@ -382,3 +383,61 @@ v1.2.2 修掉的两个问题，表现都是「完全没反应、控制台也不�
 |---|---|---|
 | 跨家族物品判不出来 | `InventoryGet` 内部还要求 `Group.Family === Player.AssetFamily`（`Inventory.js:681`），中立/跨家族头饰会被判成「没戴」 | 改成「先官方 API，取不到再直接扫 `Player.Appearance`」，不再比对家族 |
 | SDK 已存在时脚本自己崩掉 | `waitForSdk()` 原先在文件靠前处调用，`bcModSdk` 已存在时会同步执行 `boot()`，此时后面 `let` 声明的状态还在 TDZ，hook 一触发就 `ReferenceError`，整个脚本不加载 | `waitForSdk()` 移到文件末尾，状态全部初始化后再启动 |
+
+---
+
+## 九、R134 信息表画布点击转发（v3.0 内置）
+
+### 问题
+
+R134 把 Information Sheet 从画布重写成 DOM。`Screens/Character/InformationSheet/InformationSheet.js`：
+
+```js
+function InformationSheetRun() {
+	// 只把立绘画到 #information-sheet-portrait 这个小 canvas 上
+}
+function InformationSheetClick() {}   // ← R134 起是空函数，且没有任何调用点
+```
+
+所有「画在画布上 + 用 `MouseIn()` 判命中」的插件因此全部瞎掉：图标/界面还在（`.screen` 没有背景，画布能透出来），但点击链断了，`MouseX / MouseY` 也不再更新（DOM 屏幕的 MouseMove 是空实现）。
+
+| 插件 | 依赖的位置 |
+|---|---|
+| BC+ | `addHook("InformationSheetClick", … MouseIn(…buttonSlot()) …)`，槽位 `x = 1355~1815, y = 685` |
+| BCX Rules 页 | `DrawCheckbox(1050, Y, 64, 64)` → `MouseIn(1050, Y, 64, 64)` |
+| BCX Authority 权限页 | `MouseIn(1370, Y, 170, 64)`（最小权限）、`MouseIn(1235, Y, 64, 64)`（自身勾选） |
+| BCX Authority 角色页 | `MouseIn(1815, 305, 90, 90)`（Configure the role-based BCX permissions） |
+
+### 补丁做什么
+
+捕获阶段监听 `pointermove` / `pointerdown` / `click`：
+
+1. 信息表打开时，把屏幕坐标按 BC 自己的公式换算回画布坐标并写回全局 `MouseX / MouseY` —— 与 `GamePointerMove` 逐字一致：`(clientX - canvas.offsetLeft) * 2000 / canvas.clientWidth`；
+2. 调用全局 `InformationSheetClick(ev)`，插件挂在这个函数上的 hook 照常执行；
+3. 只跳过「真需要原生输入的元素」（`input / textarea / select / option / [contenteditable]`）—— R133 时代它们本来就是浮在画布上的 DOM，点击到不了画布，插件也从没指望收到这类点击。其余（含 `.screen-header` 菜单栏、`button`、`a`、`label` 包装的格子）一律转发。
+
+### 为什么不能多跳一点（两次踩坑记录）
+
+| 版本 | 跳过名单 | 后果 |
+|---|---|---|
+| v2.0.0 | `button, a, input, select, label, [role=menuitem]` | R134 的 `.information-sheet-body`（右半边：技能 / 声望 / 关系）正好铺在插件画布 UI 上且 `pointer-events: auto`，规则勾选框、权限按钮被整片吃掉，只有空白格子上的「Add rule」能点 |
+| v2.1.0 | 只跳输入框 + `.screen-header` 菜单栏 | BCX 的 authority 权限按钮画在 `x = 1815~1905`，正压菜单栏 → 这个按钮永远点不开 |
+| **v2.2.0 / v3.0.0** | 只跳输入框 | 等价于 R133「整块画布只有一个点击目标」 |
+
+### 诊断
+
+```js
+BCInfoSheetBridge.version        // "3.0.0"（内置时与主版本一致）
+BCInfoSheetBridge.diag()         // 环境、坐标、isVanillaStub
+BCInfoSheetBridge.log()          // 最近 20 次点击：target / reason / forwarded / canvas 坐标
+BCInfoSheetBridge.strict(true)   // 临时恢复保守跳过（点了插件 UI 还同时触发游戏控件时用，刷新即失效）
+```
+
+- `reason: "native-input"` → 点到的是插件自己的输入框，本来就不转发；
+- `reason: "not-info-sheet"` → 当前不在信息表屏幕；
+- `forwarded: false` 但 `reason` 是 `canvas` / `dom-overlay` → 脚本没跑起来（检查是否有旧版重复安装）。
+
+### 只想要点击转发、不装补充包？
+
+仓库里保留了独立脚本：<https://mrc0580.github.io/bcx-supplement/bc-infosheet-canvas-bridge.user.js>（v2.2.0，逻辑与内置版相同）。两者同时安装时，后加载的一方检测到 `window.BCInfoSheetBridge` 已存在会跳过，不会重复转发。
+
